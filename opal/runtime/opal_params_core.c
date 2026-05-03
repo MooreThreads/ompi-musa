@@ -72,6 +72,10 @@ bool opal_cuda_runtime_initialized = false;
 bool opal_cuda_support = false;
 bool opal_warn_on_missing_libcuda = true;
 
+bool opal_built_with_musa_support = OPAL_INT_TO_BOOL(OPAL_MUSA_SUPPORT);
+bool opal_musa_runtime_initialized = false;
+bool opal_musa_support = false;
+
 bool opal_built_with_rocm_support = OPAL_INT_TO_BOOL(OPAL_ROCM_SUPPORT);
 bool opal_rocm_runtime_initialized = false;
 
@@ -306,6 +310,24 @@ int opal_register_util_params(void)
         "Whether to print a message when CUDA support is enabled but libcuda is not found",
         MCA_BASE_VAR_TYPE_BOOL, NULL, 0, MCA_BASE_VAR_FLAG_SETTABLE, OPAL_INFO_LVL_3,
         MCA_BASE_VAR_SCOPE_ALL_EQ, &opal_warn_on_missing_libcuda);
+    if (0 > ret) {
+        return ret;
+    }
+
+    ret = mca_base_var_register("opal", "opal", NULL, "built_with_musa_support",
+                                "Whether OPAL was built with MUSA support or not",
+                                MCA_BASE_VAR_TYPE_BOOL, NULL, 0, MCA_BASE_VAR_FLAG_DEFAULT_ONLY,
+                                OPAL_INFO_LVL_4, MCA_BASE_VAR_SCOPE_CONSTANT,
+                                &opal_built_with_musa_support);
+    if (0 > ret) {
+        return ret;
+    }
+
+    opal_musa_support = opal_built_with_musa_support;
+    ret = mca_base_var_register("opal", "opal", NULL, "musa_support",
+                                "Whether MUSA GPU buffer support is enabled or not",
+                                MCA_BASE_VAR_TYPE_BOOL, NULL, 0, MCA_BASE_VAR_FLAG_SETTABLE,
+                                OPAL_INFO_LVL_3, MCA_BASE_VAR_SCOPE_ALL_EQ, &opal_musa_support);
     if (0 > ret) {
         return ret;
     }

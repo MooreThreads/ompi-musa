@@ -1,0 +1,170 @@
+# -*- text -*-
+#
+# Copyright (c) 2025      Moore Threads Technology Co., Ltd.
+#                         All rights reserved.
+# $COPYRIGHT$
+#
+# Additional copyrights may follow
+#
+# $HEADER$
+#
+[muCtxGetCurrent failed not initialized]
+WARNING: The call to muCtxGetCurrent() failed while attempting to register
+internal memory with the MUSA environment.  The program will continue to run,
+but the performance of GPU memory transfers may be reduced.  This failure
+indicates that the MUSA environment is not yet initialized.  To eliminate
+this warning, ensure that MUSA is initialized prior to calling MPI_Init.
+
+NOTE: You can turn off this warning by setting the MCA parameter
+      mpi_common_musa_warning to 0.
+#
+[muCtxGetCurrent failed]
+WARNING: The call to muCtxGetCurrent() failed while attempting to register
+internal memory with the MUSA environment.  The program will continue to run,
+but the performance of GPU memory transfers may be reduced.
+  muCtxGetCurrent return value:   %d
+
+NOTE: You can turn off this warning by setting the MCA parameter
+      mpi_common_musa_warning to 0.
+#
+[muCtxGetCurrent returned NULL]
+WARNING: The call to muCtxGetCurrent() failed while attempting to register
+internal memory with the MUSA environment.  The program will continue to run,
+but the performance of GPU memory transfers may be reduced.  This failure
+indicates that there is no MUSA context yet.  To eliminate this warning,
+ensure that there is a MUSA context prior to calling MPI_Init.
+
+NOTE: You can turn off this warning by setting the MCA parameter
+      mpi_common_musa_warning to 0.
+#
+[muCtxGetDevice failed]
+WARNING: The call to muCtxGetDevice() failed.
+  muCtxGetDevice return value:   %d
+
+NOTE: You can turn off this warning by setting the MCA parameter
+      mpi_common_musa_warning to 0.
+#
+[muMemHostRegister during init failed]
+The call to muMemHostRegister(%p, %d, 0) failed.
+  Host:  %s
+  muMemHostRegister return value:  %d
+  Registration cache:  %s
+#
+[muMemHostRegister failed]
+The call to muMemHostRegister(%p, %d, 0) failed.
+  Host:  %s
+  muMemHostRegister return value:  %d
+  Registration cache:  %s
+#
+[muMemHostUnregister failed]
+The call to muMemHostUnregister(%p) failed.
+  Host:  %s
+  muMemHostUnregister return value:  %d
+#
+[muIpcGetMemHandle failed]
+The call to muIpcGetMemHandle failed. This means the GPU RDMA protocol
+cannot be used.
+  muIpcGetMemHandle return value:   %d
+  address: %p
+Check the musa.h file for what the return value means.
+#
+[muMemGetAddressRange failed]
+The call to muMemGetAddressRange failed. This means the GPU RDMA protocol
+cannot be used.
+  muMemGetAddressRange return value:   %d
+  address: %p
+Check the musa.h file for what the return value means.
+#
+[muMemGetAddressRange failed 2]
+The call to muMemGetAddressRange failed during the GPU RDMA protocol.
+  Host:  %s
+  muMemGetAddressRange return value:  %d
+  address:  %p
+Check the musa.h file for what the return value means.
+#
+[muMemcpyAsync failed]
+The call to muMemcpyAsync failed. This is an unrecoverable error and will
+cause the program to abort.
+  muMemcpyAsync(%p, %p, %d) returned value %d
+Check the musa.h file for what the return value means.
+#
+[muEventCreate failed]
+The call to muEventCreate failed. This is an unrecoverable error and will
+cause the program to abort.
+  Hostname:                     %s
+  muEventCreate return value:   %d
+Check the musa.h file for what the return value means.
+#
+[muEventRecord failed]
+The call to muEventRecord failed. This is an unrecoverable error and will
+cause the program to abort.
+  Hostname:                     %s
+  muEventRecord return value:   %d
+Check the musa.h file for what the return value means.
+#
+[muEventQuery failed]
+The call to muEventQuery failed. This is an unrecoverable error and will
+cause the program to abort.
+  muEventQuery return value:   %d
+Check the musa.h file for what the return value means.
+#
+[muEventDestroy failed]
+The call to muEventDestroy failed. This is an unrecoverable error and will
+cause the program to abort.
+  muEventDestroy return value:   %d
+Check the musa.h file for what the return value means.
+#
+[muStreamCreate failed]
+The call to muStreamCreate failed. This is an unrecoverable error and will
+cause the program to abort.
+  Hostname:                      %s
+  muStreamCreate return value:   %d
+Check the musa.h file for what the return value means.
+#
+[muStreamDestroy failed]
+The call to muStreamDestroy failed.
+  muStreamDestroy return value:         %d
+Check the musa.h file for what the return value means.
+#
+[muStreamSynchronize failed]
+The call to muStreamSynchronize failed.
+  Hostname:                             %s
+  muStreamSynchronize return value:     %d
+Check the musa.h file for what the return value means.
+#
+[muMemAlloc failed]
+The call to muMemAlloc failed.
+  Hostname:                  %s
+  muMemAlloc return value:   %d
+Check the musa.h file for what the return value means.
+#
+[muMemFree failed]
+The call to muMemFree failed.
+  Hostname:                  %s
+  muMemFree return value:    %d
+Check the musa.h file for what the return value means.
+#
+[muDeviceCanAccessPeer failed]
+The call to muDeviceCanAccessPeer failed.
+  Hostname:                              %s
+  muDeviceCanAccessPeer return value:    %d
+Check the musa.h file for what the return value means.
+#
+[bufferID failed]
+An error occurred while trying to get the BUFFER_ID of a GPU memory
+region.
+  Hostname:                             %s
+  muPointerGetAttribute return value:   %d
+Check the musa.h file for what the return value means.
+[muPointerSetAttribute failed]
+The call to muPointerSetAttribute with MU_POINTER_ATTRIBUTE_SYNC_MEMOPS
+failed.
+  Hostname:                             %s
+  muPointerSetAttribute return value:   %d
+  Address:                              %p
+Check the musa.h file for what the return value means.
+#
+[No memory]
+A call to allocate memory within the MUSA support failed.  This is
+an unrecoverable error and will cause the program to abort.
+  Hostname:  %s

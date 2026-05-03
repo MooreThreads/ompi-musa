@@ -59,6 +59,7 @@ OPAL_DECLSPEC extern int opal_initialized;
 OPAL_DECLSPEC extern bool opal_built_with_cuda_support;
 OPAL_DECLSPEC extern bool opal_built_with_rocm_support;
 OPAL_DECLSPEC extern bool opal_built_with_ze_support;
+OPAL_DECLSPEC extern bool opal_built_with_musa_support;
 
 /**
  *  * Whether we want to enable CUDA GPU buffer send and receive support.
@@ -66,9 +67,19 @@ OPAL_DECLSPEC extern bool opal_built_with_ze_support;
 OPAL_DECLSPEC extern bool opal_cuda_support;
 
 /**
+ *  * Whether we want to enable MUSA GPU buffer send and receive support.
+ *   */
+OPAL_DECLSPEC extern bool opal_musa_support;
+
+/**
  * Whether cuda runtime support is initialized or not.
  */
 OPAL_DECLSPEC extern bool opal_cuda_runtime_initialized;
+
+/**
+ * Whether musa runtime support is initialized or not.
+ */
+OPAL_DECLSPEC extern bool opal_musa_runtime_initialized;
 
 /**
  * Whether rocm runtime support is initialized or not.

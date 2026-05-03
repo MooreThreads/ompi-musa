@@ -163,6 +163,7 @@ AC_SUBST(libopen_pal_so_version)
 # right now.
 AC_SUBST(libmca_opal_common_ofi_so_version)
 AC_SUBST(libmca_opal_common_cuda_so_version)
+AC_SUBST(libmca_opal_common_musa_so_version)
 AC_SUBST(libmca_opal_common_sm_so_version)
 AC_SUBST(libmca_ompi_common_ompio_so_version)
 AC_SUBST(libmca_ompi_common_monitoring_so_version)
