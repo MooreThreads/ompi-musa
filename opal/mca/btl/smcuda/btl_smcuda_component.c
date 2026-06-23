@@ -699,11 +699,16 @@ static void btl_smcuda_control(mca_btl_base_module_t *btl,
                                                 attempts */
             OPAL_THREAD_UNLOCK(&endpoint->endpoint_lock);
 
-            /* Get my current device.  If this fails, move this endpoint state into
-             * bad state.  No need to send a reply.  */
+            /* Get my current device. If this fails, leave the endpoint retryable
+             * and notify the peer to retry once the application has a current
+             * accelerator context. */
             res = opal_accelerator.get_device(&mydevnum);
             if (0 != res) {
-                endpoint->ipcstate = IPC_BAD;
+                opal_output_verbose(10, mca_btl_smcuda_component.cuda_ipc_output,
+                                    "Deferring GPU IPC ACK until current device is available: "
+                                    "myrank=%d, peerrank=%d, err=%d",
+                                    endpoint->my_smp_rank, endpoint->peer_smp_rank, res);
+                mca_btl_smcuda_send_cuda_ipc_ack(btl, endpoint, 0);
                 return;
             }
 

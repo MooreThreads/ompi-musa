@@ -1,7 +1,3 @@
-#include "orte_config.h"
-
-#include "opal/runtime/opal.h"
-
 #include <math.h>
 #include <mpi.h>
 #include <stdio.h>
@@ -14,8 +10,8 @@ int main(int argc, char **argv)
 
     int i;
     int rank, size, child_rank;
-    const char *nomehost;
-    MPI_Comm parent, intercomm1, intercomm2;
+    char nomehost[1024];
+    MPI_Comm parent, intercomm1 = MPI_COMM_NULL, intercomm2 = MPI_COMM_NULL;
     int erro;
     int level, curr_level;
 
@@ -48,6 +44,7 @@ int main(int argc, char **argv)
         printf("(%d) After create rank %d\n", rank, child_rank);
 
         MPI_Send(&child_rank, 1, MPI_INT, 0, 0, intercomm1);
+        MPI_Comm_disconnect(&intercomm1);
 
         // sleep(1);
 
@@ -57,10 +54,17 @@ int main(int argc, char **argv)
         printf("(%d) After create rank %d\n", rank, child_rank);
 
         MPI_Send(&child_rank, 1, MPI_INT, 0, 0, intercomm2);
+        MPI_Comm_disconnect(&intercomm2);
     }
 
-    nomehost = opal_gethostname();
+    if (0 != gethostname(nomehost, sizeof(nomehost))) {
+        snprintf(nomehost, sizeof(nomehost), "unknown");
+    }
     printf("(%d) in %s\n", rank, nomehost);
+
+    if (parent != MPI_COMM_NULL) {
+        MPI_Comm_disconnect(&parent);
+    }
 
     MPI_Finalize();
     return (0);

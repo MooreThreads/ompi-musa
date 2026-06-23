@@ -12,10 +12,13 @@ all: $(PROGS)
 # These guys need additional -I flags
 
 hello_output: hello_output.c
-	$(CC) $(CFLAGS) $(CFLAGS_INTERNAL) $^ -o $@
+	$(CC) $(CFLAGS) $(CFLAGS_INTERNAL) $^ -o $@ $(OPAL_LIBS)
 
 hello_show_help: hello_show_help.c
-	$(CC) $(CFLAGS) $(CFLAGS_INTERNAL) $^ -o $@
+	$(CC) $(CFLAGS) $(CFLAGS_INTERNAL) $^ -o $@ $(OPAL_LIBS)
+
+spawn_tree: spawn_tree.c
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 xlib: xlib.c
 	$(CC) $(CFLAGS) $(CFLAGS_INTERNAL) $^ -o $@ -lpmix
@@ -25,7 +28,10 @@ pinterlib: pinterlib.c
 
 CC = mpicc
 CFLAGS = -g --openmpi:linkall
-CFLAGS_INTERNAL = -I../../.. -I../../../orte/include -I../../../opal/include
+OMPI_BUILD ?= /data/jerrick/ompi-build-musa
+OMPI_PREFIX ?= /data/jerrick/ompi-install-musa
+CFLAGS_INTERNAL = -I$(OMPI_BUILD)/opal/include -I../.. -I../../opal/include -I$(OMPI_BUILD)/3rd-party/prrte/src/include -I../../3rd-party/prrte/src/include
+OPAL_LIBS = -L$(OMPI_PREFIX)/lib -lopen-pal
 CXX = mpic++ --openmpi:linkall
 CXXFLAGS = -g
 FC = mpifort -openmpi:linkall

@@ -26,9 +26,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "opal/event/event.h"
+#include "opal/runtime/opal.h"
+#include "opal/util/event.h"
 
 int lasttime;
+static int timeout_count = 0;
 
 void timeout_cb(int fd, short event, void *arg)
 {
@@ -39,8 +41,14 @@ void timeout_cb(int fd, short event, void *arg)
     printf("%s: called at %d: %d\n", __func__, newtime, newtime - lasttime);
     lasttime = newtime;
 
+    timeout_count++;
+    if (timeout_count >= 2) {
+        opal_event_base_loopbreak(opal_sync_event_base);
+        return;
+    }
+
     timerclear(&tv);
-    tv.tv_sec = 2;
+    tv.tv_sec = 1;
     opal_event_add(timeout, &tv);
 }
 
@@ -50,18 +58,20 @@ int main(int argc, char **argv)
     struct timeval tv;
 
     /* Initialize the event library */
-    opal_event_init();
+    opal_init(&argc, &argv);
 
     /* Initialize one event */
-    opal_evtimer_set(&timeout, timeout_cb, &timeout);
+    opal_event_evtimer_set(opal_sync_event_base, &timeout, timeout_cb, &timeout);
 
     timerclear(&tv);
-    tv.tv_sec = 2;
+    tv.tv_sec = 1;
     opal_event_add(&timeout, &tv);
 
     lasttime = time(NULL);
 
-    opal_event_dispatch();
+    opal_event_loop(opal_sync_event_base, 0);
+    opal_event_del(&timeout);
+    opal_finalize();
 
     return (0);
 }

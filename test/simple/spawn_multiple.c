@@ -1,7 +1,3 @@
-#include "orte_config.h"
-
-#include "opal/runtime/opal.h"
-
 #include <stdio.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -13,7 +9,7 @@ int main(int argc, char *argv[])
     int msg;
     MPI_Comm parent, child;
     int rank, size;
-    const char *hostname;
+    char hostname[1024];
     pid_t pid;
     int i;
     char *cmds[2];
@@ -51,7 +47,9 @@ int main(int argc, char *argv[])
     else {
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         MPI_Comm_size(MPI_COMM_WORLD, &size);
-        hostname = opal_gethostname();
+        if (0 != gethostname(hostname, sizeof(hostname))) {
+            snprintf(hostname, sizeof(hostname), "unknown");
+        }
         pid = getpid();
         printf("Hello from the child %d of %d on host %s pid %ld: argv[1] = %s\n", rank, size,
                hostname, (long) pid, argv[1]);

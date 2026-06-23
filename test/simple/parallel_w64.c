@@ -3,6 +3,7 @@
 
 #include "mpi.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define D 3 /* dimensions */
@@ -30,7 +31,7 @@
 int main(int argc, char *argv[])
 {
     int i, rank, npes, bug = 0;
-    int buf[ng];
+    int *buf = NULL;
     MPI_File thefile;
     MPI_Status status;
     MPI_Datatype filetype;
@@ -54,6 +55,12 @@ int main(int argc, char *argv[])
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &npes);
+    buf = malloc((size_t) ng * sizeof(*buf));
+    if (NULL == buf) {
+        fprintf(stderr, "Could not allocate %zu bytes for local IO buffer\n",
+                (size_t) ng * sizeof(*buf));
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
     if (rank == 0) {
         if (argc < 2) {
             printf(" ERROR: no filename given\n");
@@ -213,6 +220,7 @@ int main(int argc, char *argv[])
         fflush(stdout);
     }
 
+    free(buf);
     MPI_Finalize();
 
     return 0;

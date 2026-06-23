@@ -77,6 +77,7 @@ struct mca_btl_smcuda_frag_t {
     size_t size;
     /* pointer written to the FIFO, this is the base of the shared memory region */
     mca_btl_smcuda_hdr_t *hdr;
+    bool accelerator;
     opal_free_list_t *my_list;
 };
 typedef struct mca_btl_smcuda_frag_t mca_btl_smcuda_frag_t;

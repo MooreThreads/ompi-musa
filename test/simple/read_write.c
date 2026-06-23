@@ -19,7 +19,7 @@ int main(int argc, char *argv[])
     FILE *file;
     unsigned int bytes = 0;
     int reader = 0;
-    char *junk;
+    char junk[64];
 
     if (2 == argc) {
         /* a reader was specified */
@@ -33,12 +33,11 @@ int main(int argc, char *argv[])
     printf("Hello from process %d of %d\n", self, size);
     MPI_Barrier(MPI_COMM_WORLD);
     if (-1 == reader || reader == self) {
-        opal_asprintf(&junk, "./junk%d", self);
+        snprintf(junk, sizeof(junk), "./junk%d", self);
         unlink(junk);
         file = fopen(junk, "w+");
         if (NULL == file) {
             fprintf(stderr, "Couldn't open %s!", junk);
-            free(junk);
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
         while (NULL != fgets(line, sizeof(line), stdin)) {
@@ -48,7 +47,6 @@ int main(int argc, char *argv[])
         }
         fclose(file);
         fprintf(stderr, "\nWrote %d bytes to %s\n", bytes, junk);
-        free(junk);
     }
     MPI_Finalize();
 

@@ -152,6 +152,9 @@ struct opal_accelerator_event_t {
     opal_object_t super;
     /* Event object */
     void *event;
+    int dev_id;
+    void *context;
+    bool destroy_event;
 };
 typedef struct opal_accelerator_event_t opal_accelerator_event_t;
 OBJ_CLASS_DECLARATION(opal_accelerator_event_t);

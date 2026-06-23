@@ -157,9 +157,9 @@ static void do_target(char *argv[], MPI_Comm parent)
     err = MPI_Barrier(inter);
     printf("%s: barrier on inter-comm - after\n", whoami);
 
-    err = MPI_Intercomm_merge(inter, 0, &merge1);
+    err = MPI_Intercomm_merge(inter, first ? 0 : 1, &merge1);
     MPI_Comm_rank(merge1, &rank);
-    printf("%s: intercomm_merge(%d) (%d) [rank %d]\n", whoami, first, err, rank);
+    printf("%s: intercomm_merge(%d) (%d) [rank %d]\n", whoami, first ? 0 : 1, err, rank);
     err = MPI_Barrier(merge1);
     printf("%s: barrier (%d)\n", whoami, err);
 

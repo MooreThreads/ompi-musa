@@ -25,10 +25,11 @@ int main(int argc, char *argv[])
 {
     int nppn;
     struct timeval tv;
-    char *cmd;
+    char cmd[256];
+    int rc;
 
     /* check for proper usage */
-    if (2 < argc) {
+    if (argc != 2) {
         printf("usage: ziatest <#procs/node>\n");
         exit(1);
     }
@@ -41,13 +42,12 @@ int main(int argc, char *argv[])
     gettimeofday(&tv, NULL);
 
     /* form the command */
-    opal_asprintf(&cmd, "mpirun -npernode %d ./ziaprobe %ld %d", nppn, (long) tv.tv_sec,
-                  tv.tv_usec);
+    snprintf(cmd, sizeof(cmd), "mpirun --bind-to none --oversubscribe -npernode %d ./ziaprobe %ld %ld",
+             nppn, (long) tv.tv_sec, (long) tv.tv_usec);
 
     /* execute it */
-    system(cmd);
+    rc = system(cmd);
 
     /* done */
-    free(cmd);
-    return 0;
+    return (0 == rc) ? 0 : 1;
 }

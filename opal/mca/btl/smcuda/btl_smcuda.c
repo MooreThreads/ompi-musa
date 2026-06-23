@@ -753,6 +753,7 @@ extern mca_btl_base_descriptor_t *mca_btl_smcuda_alloc(struct mca_btl_base_modul
     if (OPAL_LIKELY(frag != NULL)) {
         frag->segment.seg_len = size;
         frag->base.des_flags = flags;
+        frag->accelerator = false;
     }
     return (mca_btl_base_descriptor_t *) frag;
 }
@@ -813,6 +814,7 @@ struct mca_btl_base_descriptor_t *mca_btl_smcuda_prepare_src(
     frag->base.order = MCA_BTL_NO_ORDER;
     frag->base.des_flags = flags;
     *size = max_data;
+    frag->accelerator = (NULL != convertor) && (convertor->flags & CONVERTOR_ACCELERATOR);
     return &frag->base;
 }
 
@@ -875,6 +877,7 @@ int mca_btl_smcuda_sendi(struct mca_btl_base_module_t *btl,
     size_t length = (header_size + payload_size);
     mca_btl_smcuda_frag_t *frag;
     int rc;
+    const bool accelerator = (NULL != convertor) && (convertor->flags & CONVERTOR_ACCELERATOR);
 
     if (mca_btl_smcuda_component.num_outstanding_frags * 2
         > (int) mca_btl_smcuda_component.fifo_size) {
@@ -883,11 +886,11 @@ int mca_btl_smcuda_sendi(struct mca_btl_base_module_t *btl,
     /* Initiate setting up CUDA IPC support. */
 
     if (0 != strcmp(opal_accelerator_base_selected_component.base_version.mca_component_name, "null") && (IPC_INIT == endpoint->ipcstate)
-        && mca_btl_smcuda_component.use_cuda_ipc) {
+        && mca_btl_smcuda_component.use_cuda_ipc && accelerator) {
         mca_btl_smcuda_send_cuda_ipc_request(btl, endpoint);
     }
     /* We do not want to use this path when we have CUDA IPC support */
-    if ((NULL != convertor) && (convertor->flags & CONVERTOR_ACCELERATOR) && (IPC_ACKED == endpoint->ipcstate)) {
+    if (accelerator && (IPC_ACKED == endpoint->ipcstate)) {
         goto return_resource_busy;
     }
 
@@ -908,6 +911,7 @@ int mca_btl_smcuda_sendi(struct mca_btl_base_module_t *btl,
         frag->base.des_flags = flags
                                | MCA_BTL_DES_FLAGS_BTL_OWNERSHIP; /* why do any flags matter here
                                                                      other than OWNERSHIP? */
+        frag->accelerator = accelerator;
         frag->hdr->tag = tag;
         frag->endpoint = endpoint;
 
@@ -973,7 +977,7 @@ int mca_btl_smcuda_send(struct mca_btl_base_module_t *btl, struct mca_btl_base_e
     }
     /* Initiate setting up CUDA IPC support */
     if (0 != strcmp(opal_accelerator_base_selected_component.base_version.mca_component_name, "null") && (IPC_INIT == endpoint->ipcstate)
-        && mca_btl_smcuda_component.use_cuda_ipc) {
+        && mca_btl_smcuda_component.use_cuda_ipc && frag->accelerator) {
         mca_btl_smcuda_send_cuda_ipc_request(btl, endpoint);
     }
 
@@ -1210,6 +1214,14 @@ static void mca_btl_smcuda_send_cuda_ipc_request(struct mca_btl_base_module_t *b
 
     /* We need to grab the lock when changing the state from IPC_INIT as multiple
      * threads could be doing sends. */
+    if (0 != (res = opal_accelerator.get_device(&mydevnum))) {
+        opal_output_verbose(10, mca_btl_smcuda_component.cuda_ipc_output,
+                            "Cannot determine accelerator device yet; deferring GPU IPC setup: "
+                            "myrank=%d, peerrank=%d, err=%d",
+                            endpoint->my_smp_rank, endpoint->peer_smp_rank, res);
+        return;
+    }
+
     OPAL_THREAD_LOCK(&endpoint->endpoint_lock);
     if (endpoint->ipcstate != IPC_INIT) {
         OPAL_THREAD_UNLOCK(&endpoint->endpoint_lock);
@@ -1228,12 +1240,6 @@ static void mca_btl_smcuda_send_cuda_ipc_request(struct mca_btl_base_module_t *b
     if (mca_btl_smcuda_component.num_outstanding_frags * 2
         > (int) mca_btl_smcuda_component.fifo_size) {
         mca_btl_smcuda_component_progress();
-    }
-
-    if (0 != (res = opal_accelerator.get_device(&mydevnum))) {
-        opal_output(0, "Cannot determine device.  IPC cannot be set.");
-        endpoint->ipcstate = IPC_BAD;
-        return;
     }
 
     /* allocate a fragment, giving up if we can't get one */

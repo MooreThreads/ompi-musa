@@ -1,46 +1,42 @@
 /* -*- C -*-
  *
- * $HEADER$
- *
- * The most basic of MPI applications
+ * Portable binding observation test.  The original version used OPAL/ORTE
+ * internal hwloc state; this version keeps the test focused on public MPI
+ * launch behavior and the process affinity mask visible to the OS.
  */
 
 #define _GNU_SOURCE
+
 #include "mpi.h"
-#include "opal/mca/hwloc/base/base.h"
-#include "opal/runtime/opal.h"
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
 
-#include "orte/util/proc_info.h"
-
 int main(int argc, char *argv[])
 {
-    int rank, size, rc;
-    hwloc_cpuset_t cpus;
-    char *bindings = NULL;
+    int rank, size;
+    char hostname[1024];
     cpu_set_t *mask;
     int nrcpus, c;
     size_t csize;
-    const char *hostname;
+    const char *local_rank;
+    const char *local_size;
 
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
 
-    hostname = opal_gethostname();
-
-    if (OPAL_SUCCESS == opal_hwloc_base_get_topology()) {
-        cpus = hwloc_bitmap_alloc();
-        rc = hwloc_get_cpubind(opal_hwloc_topology, cpus, HWLOC_CPUBIND_PROCESS);
-        hwloc_bitmap_list_asprintf(&bindings, cpus);
+    if (0 != gethostname(hostname, sizeof(hostname))) {
+        snprintf(hostname, sizeof(hostname), "unknown");
     }
 
-    printf("[%s;%d] Hello, World, I am %d of %d [%d local peers]: get_cpubind: %d bitmap %s\n",
-           hostname, (int) getpid(), rank, size, orte_process_info.num_local_peers, rc,
-           (NULL == bindings) ? "NULL" : bindings);
+    local_rank = getenv("OMPI_COMM_WORLD_LOCAL_RANK");
+    local_size = getenv("OMPI_COMM_WORLD_LOCAL_SIZE");
+    printf("[%s;%d] Hello, World, I am %d of %d [local rank %s local size %s]\n", hostname,
+           (int) getpid(), rank, size, NULL == local_rank ? "unknown" : local_rank,
+           NULL == local_size ? "unknown" : local_size);
 
     nrcpus = sysconf(_SC_NPROCESSORS_ONLN);
     mask = CPU_ALLOC(nrcpus);

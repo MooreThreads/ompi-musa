@@ -43,7 +43,7 @@ int main(int argc, char *argv[])
     sleep(rank * 3);
 
     opal_show_help("help-opal-runtime.txt", "opal_init:startup:internal-failure", true,
-                   true, "Duplicate opal_show_help detection", 42);
+                   "Duplicate opal_show_help detection", 42);
 
     MPI_Barrier(MPI_COMM_WORLD);
 

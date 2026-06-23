@@ -149,6 +149,25 @@ int mca_coll_han_comm_create_new(struct ompi_communicator_t *comm,
     low_size = ompi_comm_size(*low_comm);
     low_rank = ompi_comm_rank(*low_comm);
 
+    if (low_size == w_size) {
+        han_module->enabled = false;
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, alltoall);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, alltoallv);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, allgatherv);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, allgather);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, allreduce);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, bcast);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, reduce);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, gather);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, gatherv);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, scatter);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, scatterv);
+        ompi_comm_free(low_comm);
+        *low_comm = NULL;
+        OBJ_DESTRUCT(&comm_info);
+        return OMPI_ERR_NOT_SUPPORTED;
+    }
+
     /*
      * This sub-communicator contains one process per node: processes with the
      * same intra-node rank id share such a sub-communicator
@@ -325,6 +344,26 @@ int mca_coll_han_comm_create(struct ompi_communicator_t *comm,
      */
     low_size = ompi_comm_size(low_comms[0]);
     low_rank = ompi_comm_rank(low_comms[0]);
+
+    if (low_size == w_size) {
+        han_module->enabled = false;
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, alltoall);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, alltoallv);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, allgatherv);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, allgather);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, allreduce);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, bcast);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, reduce);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, gather);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, gatherv);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, scatter);
+        HAN_SUBCOM_RESTORE_COLLECTIVE(fallbacks, comm, han_module, scatterv);
+        ompi_comm_free(&(low_comms[0]));
+        free(low_comms);
+        free(up_comms);
+        OBJ_DESTRUCT(&comm_info);
+        return OMPI_ERR_NOT_SUPPORTED;
+    }
 
     /*
      * Upgrade shared module priority to set up low_comms[1] with shared module

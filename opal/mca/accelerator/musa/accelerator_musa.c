@@ -454,6 +454,7 @@ OBJ_CLASS_INSTANCE(
 static int accelerator_musa_create_event(int dev_id, opal_accelerator_event_t **event, bool enable_ipc)
 {
     MUresult result;
+    MUcontext ctx = NULL;
     int delayed_init = opal_accelerator_musa_delayed_init_check();
     if (OPAL_UNLIKELY(OPAL_SUCCESS != delayed_init)) {
         return delayed_init;
@@ -478,6 +479,12 @@ static int accelerator_musa_create_event(int dev_id, opal_accelerator_event_t **
         OBJ_RELEASE(*event);
         return OPAL_ERROR;
     }
+    result = muCtxGetCurrent(&ctx);
+    if (MUSA_SUCCESS == result) {
+        (*event)->context = ctx;
+    }
+    (*event)->dev_id = dev_id;
+    (*event)->destroy_event = true;
     return OPAL_SUCCESS;
 }
 
@@ -485,10 +492,36 @@ static void opal_accelerator_musa_event_destruct(opal_accelerator_musa_event_t *
 {
     MUresult result;
     if (NULL != event->base.event) {
-        result = muEventDestroy(*(MUevent *)event->base.event);
+        MUcontext original_ctx = NULL;
+        MUcontext event_ctx = (MUcontext) event->base.context;
+        bool restore_ctx = false;
+
+        result = muCtxGetCurrent(&original_ctx);
+        if (MUSA_SUCCESS == result && NULL != event_ctx && original_ctx != event_ctx) {
+            result = muCtxSetCurrent(event_ctx);
+            if (MUSA_SUCCESS == result) {
+                restore_ctx = true;
+            } else {
+                opal_output_verbose(10, opal_accelerator_base_framework.framework_output,
+                                    "MUSA: unable to restore event context before destroy: result=%d, event=%p, dev=%d",
+                                    result, event->base.event, event->base.dev_id);
+            }
+        }
+
+        result = event->base.destroy_event ?
+                 muEventDestroy(*(MUevent *)event->base.event) : MUSA_SUCCESS;
+        if (restore_ctx) {
+            (void) muCtxSetCurrent(original_ctx);
+        }
         if (OPAL_UNLIKELY(MUSA_SUCCESS != result)) {
-            opal_show_help("help-accelerator-musa.txt", "muEventDestroy failed", true,
-                           result);
+            if (MUSA_ERROR_INVALID_CONTEXT == result || MUSA_ERROR_DEINITIALIZED == result) {
+                opal_output_verbose(10, opal_accelerator_base_framework.framework_output,
+                                    "MUSA: skipping event destroy during context teardown: result=%d, event=%p, dev=%d",
+                                    result, event->base.event, event->base.dev_id);
+            } else {
+                opal_show_help("help-accelerator-musa.txt", "muEventDestroy failed", true,
+                               result);
+            }
         }
         free(event->base.event);
     }
@@ -932,6 +965,14 @@ static int accelerator_musa_open_ipc_event_handle(opal_accelerator_ipc_event_han
                             "error in muIpcOpenEventHandle");
         return OPAL_ERROR;
     }
+
+    MUcontext ctx = NULL;
+    err = muCtxGetCurrent(&ctx);
+    if (MUSA_SUCCESS == err) {
+        musa_event->base.context = ctx;
+    }
+    (void) accelerator_musa_get_device(&musa_event->base.dev_id);
+    musa_event->base.destroy_event = true;
 
     return OPAL_SUCCESS;
 }

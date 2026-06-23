@@ -51,10 +51,18 @@ OBJ_CLASS_INSTANCE(
     NULL,
     NULL);
 
+static void opal_accelerator_event_construct(opal_accelerator_event_t *event)
+{
+    event->event = NULL;
+    event->dev_id = MCA_ACCELERATOR_NO_DEVICE_ID;
+    event->context = NULL;
+    event->destroy_event = true;
+}
+
 OBJ_CLASS_INSTANCE(
     opal_accelerator_event_t,
     opal_object_t,
-    NULL,
+    opal_accelerator_event_construct,
     NULL);
 
 OBJ_CLASS_INSTANCE(

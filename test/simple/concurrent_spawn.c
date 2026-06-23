@@ -1,7 +1,4 @@
 #define _GNU_SOURCE
-#include "orte_config.h"
-
-#include "opal/runtime/opal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,9 +14,10 @@ int main(int argc, char *argv[])
     int msg;
     MPI_Comm parent, children[NUM_CHILDREN];
     int rank, size, i;
-    const char *hostname;
+    char hostname[1024];
     pid_t pid;
-    char *child_argv[2] = {"", NULL};
+    char child_arg[16];
+    char *child_argv[2] = {child_arg, NULL};
 
     MPI_Init(NULL, NULL);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -33,7 +31,7 @@ int main(int argc, char *argv[])
            identifying which child they are */
         for (i = 0; i < NUM_CHILDREN; ++i) {
             printf("Parent [pid %ld] about to spawn child #%d\n", (long) pid, i);
-            opal_asprintf(&(child_argv[0]), "%d", i);
+            snprintf(child_arg, sizeof(child_arg), "%d", i);
             MPI_Comm_spawn(argv[0], child_argv, 1, MPI_INFO_NULL, 0, MPI_COMM_WORLD, &children[i],
                            MPI_ERRCODES_IGNORE);
             printf("Parent done with spawn of child %d\n", i);
@@ -56,7 +54,9 @@ int main(int argc, char *argv[])
     }
     /* Otherwise, we're the child */
     else {
-        hostname = opal_gethostname();
+        if (0 != gethostname(hostname, sizeof(hostname))) {
+            snprintf(hostname, sizeof(hostname), "unknown");
+        }
         if (argc == 1) {
             printf("ERROR: child did not receive expected argv!\n");
             i = -1;

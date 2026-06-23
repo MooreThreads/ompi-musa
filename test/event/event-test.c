@@ -30,6 +30,17 @@
 #include "opal/runtime/opal.h"
 #include "opal/util/event.h"
 
+static int fifo_socket = -1;
+static opal_event_t writer_event;
+
+static void fifo_write(int fd, short event, void *arg)
+{
+#ifndef WIN32
+    static const char msg[] = "event-test\n";
+    write(fifo_socket, msg, sizeof(msg) - 1);
+#endif
+}
+
 static void fifo_read(int fd, short event, void *arg)
 {
     char buf[255];
@@ -38,9 +49,6 @@ static void fifo_read(int fd, short event, void *arg)
 #ifdef WIN32
     DWORD dwBytesRead;
 #endif
-
-    /* Reschedule this event */
-    opal_event.add(ev, NULL);
 
     fprintf(stderr, "fifo_read called with fd: %d, event: %d, arg: %p\n", fd, event, arg);
 #ifdef WIN32
@@ -68,11 +76,14 @@ static void fifo_read(int fd, short event, void *arg)
     buf[len] = '\0';
 #endif
     fprintf(stdout, "Read: %s\n", buf);
+    opal_event_del(ev);
+    opal_event_base_loopbreak(opal_sync_event_base);
 }
 
 int main(int argc, char **argv)
 {
     opal_event_t evfifo;
+    struct timeval tv;
 #ifdef WIN32
     HANDLE socket;
     // Open a file.
@@ -117,25 +128,36 @@ int main(int argc, char **argv)
         perror("open");
         exit(1);
     }
+    fifo_socket = socket;
 
     fprintf(stderr, "Write data to %s\n", fifo);
 #endif
     /* Initialize the event library */
-    opal_init();
+    opal_init(&argc, &argv);
 
     /* Initialize one event */
 #ifdef WIN32
-    opal_event.set(opal_event_base, &evfifo, (int) socket, OPAL_EV_READ, fifo_read, &evfifo);
+    opal_event_set(opal_sync_event_base, &evfifo, (int) socket, OPAL_EV_READ, fifo_read, &evfifo);
 #else
-    opal_event.set(opal_event_base, &evfifo, socket, OPAL_EV_READ, fifo_read, &evfifo);
+    opal_event_set(opal_sync_event_base, &evfifo, socket, OPAL_EV_READ, fifo_read, &evfifo);
 #endif
 
     /* Add it to the active events, without a timeout */
-    opal_event.add(&evfifo, NULL);
+    opal_event_add(&evfifo, NULL);
 
-    opal_event.dispatch(opal_event_base);
+    timerclear(&tv);
+    tv.tv_usec = 100000;
+    opal_event_evtimer_set(opal_sync_event_base, &writer_event, fifo_write, NULL);
+    opal_event_add(&writer_event, &tv);
+
+    opal_event_loop(opal_sync_event_base, 0);
+    opal_event_del(&writer_event);
 #ifdef WIN32
     CloseHandle(socket);
+#else
+    close(socket);
+    unlink(fifo);
 #endif
+    opal_finalize();
     return (0);
 }

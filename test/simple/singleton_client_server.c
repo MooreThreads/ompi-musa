@@ -1,7 +1,3 @@
-#include "orte_config.h"
-
-#include "opal/runtime/opal.h"
-
 #include <errno.h>
 #include <mpi.h>
 #include <stdio.h>
@@ -46,7 +42,7 @@
 
 int main(int argc, char *argv[])
 {
-    const char *hostname;
+    char hostname[1024];
     char buff[255];
 
     int role;
@@ -79,10 +75,9 @@ int main(int argc, char *argv[])
     /* initialize MPI  */
     CHK(MPI_Init(&argc, &argv));
 
-    /* get the node name */
-    /* The opal_gethostname() function is just a wrapper that returns a global
-       variable value that is set earlier, so we don't check for errors here */
-    hostname = opal_gethostname();
+    if (0 != gethostname(hostname, sizeof(hostname))) {
+        snprintf(hostname, sizeof(hostname), "unknown");
+    }
 
     /* server */
     if (role == 1) {

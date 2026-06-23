@@ -30,7 +30,10 @@
 #include "opal/runtime/opal.h"
 #include "opal/util/event.h"
 
-int called = 0;
+static int called = 0;
+static opal_event_t signal_int;
+static opal_event_t signal_term;
+static opal_event_t kick_event;
 
 void signal_cb(int fd, short event, void *arg)
 {
@@ -38,29 +41,42 @@ void signal_cb(int fd, short event, void *arg)
 
     printf("%s: got signal %d\n", __func__, OPAL_EVENT_SIGNAL(signal));
 
-    if (called >= 2)
-        opal_event.del(signal);
-
     called++;
+    if (called >= 2) {
+        opal_event_del(&signal_int);
+        opal_event_del(&signal_term);
+        opal_event_base_loopbreak(opal_sync_event_base);
+    }
+}
+
+static void kick_signals_cb(int fd, short event, void *arg)
+{
+    kill(getpid(), SIGUSR1);
+    kill(getpid(), SIGUSR2);
 }
 
 int main(int argc, char **argv)
 {
-    opal_event_t signal_int, signal_term;
+    struct timeval tv;
 
     /* Initialize the event library */
-    opal_init();
+    opal_init(&argc, &argv);
 
     /* Initialize one event */
-    opal_event.set(opal_event_base, &signal_term, SIGUSR1, OPAL_EV_SIGNAL | OPAL_EV_PERSIST,
-                   signal_cb, &signal_term);
-    opal_event.set(opal_event_base, &signal_int, SIGUSR2, OPAL_EV_SIGNAL | OPAL_EV_PERSIST,
-                   signal_cb, &signal_int);
+    opal_event_signal_set(opal_sync_event_base, &signal_term, SIGUSR1, signal_cb, &signal_term);
+    opal_event_signal_set(opal_sync_event_base, &signal_int, SIGUSR2, signal_cb, &signal_int);
 
-    opal_event.add(&signal_int, NULL);
-    opal_event.add(&signal_term, NULL);
+    opal_event_add(&signal_int, NULL);
+    opal_event_add(&signal_term, NULL);
 
-    opal_event.dispatch(opal_event_base);
+    timerclear(&tv);
+    tv.tv_usec = 100000;
+    opal_event_evtimer_set(opal_sync_event_base, &kick_event, kick_signals_cb, NULL);
+    opal_event_add(&kick_event, &tv);
 
-    return (0);
+    opal_event_loop(opal_sync_event_base, 0);
+    opal_event_del(&kick_event);
+    opal_finalize();
+
+    return (called >= 2) ? 0 : 1;
 }

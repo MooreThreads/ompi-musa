@@ -397,10 +397,24 @@ mca_coll_han_comm_query(struct ompi_communicator_t * comm, int *priority)
         }
     }
 
-    if( !ompi_group_have_remote_peers(comm->c_local_group)
-            && INTRA_NODE != topologic_level ) {
+    if (OMPI_COMM_IS_DYNAMIC(comm) && INTRA_NODE != topologic_level) {
+        /* Dynamic process communicators can expose asymmetric locality
+         * information across ranks.  HAN's hierarchical setup depends on all
+         * ranks selecting the same collective module, so let the regular
+         * collective components handle these communicators. */
+        opal_output_verbose(10, ompi_coll_base_framework.framework_output,
+                            "coll:han:comm_query (%s/%s): dynamic communicator; disqualifying myself",
+                            ompi_comm_print_cid(comm), comm->c_name);
+        return NULL;
+    }
+
+    if( INTRA_NODE != topologic_level
+            && (!ompi_group_have_remote_peers(comm->c_local_group)
+                || ompi_group_count_local_peers(comm->c_local_group) == ompi_comm_size(comm)) ) {
         /* The group only contains local processes, and this is not a
-         * intra-node subcomm we created. Disable HAN for now */
+         * intra-node subcomm we created. Disable HAN for now.  Dynamically
+         * spawned communicators can still report remote peers even when all
+         * ranks are on this node, so also use the local-peer count. */
         opal_output_verbose(10, ompi_coll_base_framework.framework_output,
                             "coll:han:comm_query (%s/%s): comm has only local processes; disqualifying myself",
                             ompi_comm_print_cid(comm), comm->c_name);
