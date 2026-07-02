@@ -248,6 +248,8 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
         rgpusm_reg->base.rcache = rcache;
         rgpusm_reg->base.base = addr;
         rgpusm_reg->base.bound = (unsigned char *) addr + size - 1;
+        rgpusm_reg->base.alloc_base = NULL;
+        rgpusm_reg->base.ref_count = 0;
         rgpusm_reg->base.flags = flags;
 
         /* The rget_reg registration is holding the memory handle needed
@@ -305,20 +307,27 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
                                 addr, (int) size, (void*)(*reg)->base,
                                 (int) ((*reg)->bound - (*reg)->base));
 
-            /* The ref_count has to be zero as this memory cannot possibly
-             * be in use.  Assert on that just to make sure. */
-            assert(0 == (*reg)->ref_count);
-            if (mca_rcache_rgpusm_component.leave_pinned) {
-                opal_list_remove_item(&rcache_rgpusm->lru_list, (opal_list_item_t *) (*reg));
-            }
+            /*
+             * Parallel rget operations may hit the same remote allocation
+             * before the first one has been deregistered onto the LRU list.
+             * In that case the cached mapping is still live and must not be
+             * removed from the LRU list, because it is not on the LRU list.
+             */
+            if (0 != (*reg)->ref_count) {
+                rcache_rgpusm->stat_cache_valid++;
+            } else {
+                if (mca_rcache_rgpusm_component.leave_pinned) {
+                    opal_list_remove_item(&rcache_rgpusm->lru_list, (opal_list_item_t *) (*reg));
+                }
 
-            /* Bump the reference count to keep things copacetic in deregister */
-            (*reg)->ref_count++;
-            /* Invalidate the registration so it will get booted out. */
-            (*reg)->flags |= MCA_RCACHE_FLAGS_INVALID;
-            mca_rcache_rgpusm_deregister_no_lock(rcache, *reg);
-            *reg = NULL;
-            rcache_rgpusm->stat_cache_invalid++;
+                /* Bump the reference count to keep things copacetic in deregister */
+                (*reg)->ref_count++;
+                /* Invalidate the registration so it will get booted out. */
+                (*reg)->flags |= MCA_RCACHE_FLAGS_INVALID;
+                mca_rcache_rgpusm_deregister_no_lock(rcache, *reg);
+                *reg = NULL;
+                rcache_rgpusm->stat_cache_invalid++;
+            }
         }
     } else {
         /* Nothing was found in the cache. */
@@ -364,6 +373,8 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
     rgpusm_reg->base.rcache = rcache;
     rgpusm_reg->base.base = addr;
     rgpusm_reg->base.bound = (unsigned char *) addr + size - 1;
+    rgpusm_reg->base.alloc_base = NULL;
+    rgpusm_reg->base.ref_count = 0;
     rgpusm_reg->base.flags = flags;
 
     /* Need the memory handle saved in the registration */

@@ -130,11 +130,17 @@ static int mca_rcache_gpusm_get_mem_handle(void *base, size_t size, mca_rcache_b
         return OPAL_ERROR;
     }
 
-    result = opal_accelerator.get_ipc_handle(dev_id, base, &gpu_reg->data.ipcHandle);
+    result = opal_accelerator.get_address_range (dev_id, base, &pbase, &psize);
     if (OPAL_UNLIKELY(OPAL_SUCCESS != result)) {
         return OPAL_ERROR;
     }
-    result = opal_accelerator.get_address_range (dev_id, base, &pbase, &psize);
+    /*
+     * The registration advertises the whole allocation base/size and the
+     * receiver reconstructs sub-buffer addresses as opened_base + offset.
+     * Build the IPC handle from that same allocation base so interior device
+     * pointers do not get the offset applied twice.
+     */
+    result = opal_accelerator.get_ipc_handle(dev_id, pbase, &gpu_reg->data.ipcHandle);
     if (OPAL_UNLIKELY(OPAL_SUCCESS != result)) {
         return OPAL_ERROR;
     }
