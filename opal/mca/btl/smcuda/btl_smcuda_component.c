@@ -198,9 +198,11 @@ static int smcuda_register(void)
         "Name of allocator component to use for btl/smcuda allocations", MCA_BASE_VAR_TYPE_STRING,
         NULL, 0, 0, OPAL_INFO_LVL_9, MCA_BASE_VAR_SCOPE_LOCAL, &mca_btl_smcuda_component.allocator);
 
-    /* Lower priority when CUDA support is not requested */
+    /* Prefer the accelerator-aware shared-memory BTL over the generic sm BTL when
+     * an accelerator component is active. Otherwise local GPU buffers are routed
+     * through sm and never trigger the GPU IPC handshake. */
     if (0 != strcmp(opal_accelerator_base_selected_component.base_version.mca_component_name, "null")) {
-        mca_btl_smcuda.super.btl_exclusivity = MCA_BTL_EXCLUSIVITY_DEFAULT;
+        mca_btl_smcuda.super.btl_exclusivity = MCA_BTL_EXCLUSIVITY_HIGH + 1;
     } else {
         mca_btl_smcuda.super.btl_exclusivity = MCA_BTL_EXCLUSIVITY_LOW;
     }
@@ -226,9 +228,11 @@ static int smcuda_register(void)
 
     /* Call the BTL based to register its MCA params */
     mca_btl_base_param_register(&mca_btl_smcuda_component.super.btl_version, &mca_btl_smcuda.super);
-    /* If user has not set the value, then set to the defalt */
+    /* If user has not set the value, then use a larger GPU pipeline fragment.
+     * On S5000/MUSA, 2 MiB gave the best 32 MiB ping-pong result among
+     * 128 KiB..32 MiB sweeps by reducing IPC/event overhead per message. */
     if (0 == mca_btl_smcuda.super.btl_accelerator_max_send_size) {
-        mca_btl_smcuda.super.btl_accelerator_max_send_size = 128 * 1024;
+        mca_btl_smcuda.super.btl_accelerator_max_send_size = 2 * 1024 * 1024;
     }
 #if OPAL_CUDA_GDR_SUPPORT
     /* If user has not set the value, then set to magic number which will be converted to the
