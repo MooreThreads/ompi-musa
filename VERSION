@@ -11,6 +11,9 @@
 # version of Open MPI in this distribution.  The various components of
 # the version number below are combined to form a single version
 # number string.
+#
+# This source tree is packaged as ompi-musa v6.1.0a1-musa1. The numeric
+# fields below preserve the upstream Open MPI compatibility version.
 
 # major, minor, and release are generally combined in the form
 # <major>.<minor>.<release>.
@@ -42,7 +45,7 @@ python_min_version=3.6
 # requirement is that it must be entirely printable ASCII characters
 # and have no white space.
 
-greek=a1
+greek=a1-musa1
 
 # If repo_rev is empty, then the repository version number will be
 # obtained during "make dist" via the "git describe --tags --always"

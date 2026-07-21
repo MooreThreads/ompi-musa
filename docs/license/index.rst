@@ -1,10 +1,18 @@
 License
 =========
 
+ompi-musa modifications
+-----------------------
+
+The MUSA adaptations and Moore Threads modifications in this distribution
+are licensed under the BSD 3-Clause License.  Original Open MPI code and
+other third-party components remain under their respective licenses.  See
+the top-level ``LICENSE`` file for the complete notices and terms.
+
 Open MPI license
 ----------------
 
-The Open MPI license is as follows:
+The original Open MPI license is as follows:
 
 .. literalinclude:: ompi.txt
    :language: text
