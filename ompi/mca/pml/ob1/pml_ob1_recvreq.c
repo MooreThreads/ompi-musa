@@ -34,6 +34,7 @@
 #include "ompi_config.h"
 
 #include "opal/mca/mpool/mpool.h"
+#include "opal/mca/timer/base/base.h"
 #include "opal/util/arch.h"
 #include "ompi/runtime/ompi_spc.h"
 #include "ompi/mca/pml/pml.h"
@@ -48,6 +49,8 @@
 
 int mca_pml_ob1_accelerator_need_buffers(mca_pml_ob1_recv_request_t* recvreq,
                                          mca_btl_base_module_t* btl);
+
+static opal_atomic_int64_t mca_pml_ob1_rget_fin_timing_sequence;
 
 void mca_pml_ob1_recv_request_process_pending(void)
 {
@@ -412,6 +415,25 @@ static void mca_pml_ob1_rget_completion (mca_btl_base_module_t* btl, struct mca_
     mca_bml_base_btl_t *bml_btl = (mca_bml_base_btl_t *) context;
     mca_pml_ob1_rdma_frag_t *frag = (mca_pml_ob1_rdma_frag_t *) cbdata;
     mca_pml_ob1_recv_request_t *recvreq = (mca_pml_ob1_recv_request_t *) frag->rdma_req;
+    uint64_t trace_seq = 0, callback_enter_us = 0, bytes_accounted_us = 0;
+    uint64_t fin_start_us = 0, fin_return_us = 0, complete_check_end_us = 0;
+    uint64_t progress_pending_end_us = 0, source_frag = 0;
+    size_t trace_length = frag->rdma_length;
+    void *trace_recv_frag = frag;
+    unsigned int trace_peer = (unsigned) recvreq->req_recv.req_base.req_proc->super.proc_name.vpid;
+    int fin_rc = OMPI_SUCCESS;
+    bool trace_enabled = false;
+
+    if (mca_pml_ob1_rget_fin_timing) {
+        trace_seq = (uint64_t) OPAL_THREAD_ADD_FETCH64(
+            &mca_pml_ob1_rget_fin_timing_sequence, 1);
+        trace_enabled =
+            (0 == ((trace_seq - 1) % mca_pml_ob1_rget_fin_timing_stride));
+        if (trace_enabled) {
+            callback_enter_us = (uint64_t) opal_timer_base_get_usec();
+            source_frag = frag->rdma_hdr.hdr_rget.hdr_frag.lval;
+        }
+    }
 
     /* check completion status */
     if (OPAL_UNLIKELY(OMPI_SUCCESS != status)) {
@@ -433,19 +455,48 @@ static void mca_pml_ob1_rget_completion (mca_btl_base_module_t* btl, struct mca_
     } else {
         /* is receive request complete */
         OPAL_THREAD_ADD_FETCH_SIZE_T(&recvreq->req_bytes_received, frag->rdma_length);
+        if (trace_enabled) {
+            bytes_accounted_us = (uint64_t) opal_timer_base_get_usec();
+            fin_start_us = bytes_accounted_us;
+        }
         SPC_USER_OR_MPI(recvreq->req_recv.req_base.req_tag, (ompi_spc_value_t)frag->rdma_length,
                         OMPI_SPC_BYTES_RECEIVED_USER, OMPI_SPC_BYTES_RECEIVED_MPI);
         /* TODO: re-add order */
-        mca_pml_ob1_send_fin (recvreq->req_recv.req_base.req_proc,
-                              bml_btl, frag->rdma_hdr.hdr_rget.hdr_frag,
-                              frag->rdma_length, 0, 0);
+        fin_rc = mca_pml_ob1_send_fin_flags(
+            recvreq->req_recv.req_base.req_proc, bml_btl,
+            frag->rdma_hdr.hdr_rget.hdr_frag, frag->rdma_length, 0, 0,
+            trace_enabled ? MCA_PML_OB1_HDR_FLAGS_TIMING : 0);
+        if (trace_enabled) {
+            fin_return_us = (uint64_t) opal_timer_base_get_usec();
+        }
 
         MCA_PML_OB1_RDMA_FRAG_RETURN(frag);
     }
 
     recv_request_pml_complete_check(recvreq);
+    if (trace_enabled) {
+        complete_check_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
 
     MCA_PML_OB1_PROGRESS_PENDING(bml_btl);
+    if (trace_enabled) {
+        progress_pending_end_us = (uint64_t) opal_timer_base_get_usec();
+        opal_output(0,
+                    "OMPI_OB1_RGET_FIN_CAUSAL rank=%u peer=%u seq=%llu bytes=%llu "
+                    "recv_frag=%p source_frag=0x%llx callback_enter_us=%llu "
+                    "bytes_accounted_us=%llu fin_start_us=%llu fin_return_us=%llu "
+                    "fin_rc=%d complete_check_end_us=%llu progress_pending_end_us=%llu",
+                    (unsigned) OMPI_PROC_MY_NAME->vpid, trace_peer,
+                    (unsigned long long) trace_seq,
+                    (unsigned long long) trace_length, trace_recv_frag,
+                    (unsigned long long) source_frag,
+                    (unsigned long long) callback_enter_us,
+                    (unsigned long long) bytes_accounted_us,
+                    (unsigned long long) fin_start_us,
+                    (unsigned long long) fin_return_us, fin_rc,
+                    (unsigned long long) complete_check_end_us,
+                    (unsigned long long) progress_pending_end_us);
+    }
 }
 
 

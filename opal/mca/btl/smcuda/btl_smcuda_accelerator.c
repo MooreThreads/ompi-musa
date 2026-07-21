@@ -15,14 +15,24 @@
 #include "btl_smcuda.h"
 
 #include "btl_smcuda_accelerator.h"
+#include "btl_smcuda_frag.h"
 #include "opal/mca/accelerator/base/base.h"
 #include "opal/mca/accelerator/accelerator.h"
+#include "opal/mca/timer/base/base.h"
+#include "opal/util/proc.h"
 
 static opal_mutex_t btl_smcuda_accelerator_ipc_lock;
 static opal_accelerator_stream_t *ipc_stream = NULL;
 
 opal_accelerator_event_t **accelerator_event_ipc_array = NULL;
+static opal_accelerator_event_t **accelerator_precopy_event_ipc_array = NULL;
 static struct mca_btl_base_descriptor_t **accelerator_event_ipc_frag_array = NULL;
+
+static uint64_t trace_completed;
+static uint64_t trace_first_query_ready;
+static uint64_t trace_precopy_first_query_ready;
+static uint64_t trace_not_ready_queries;
+static uint64_t trace_max_poll_gap_us;
 
 /* First free/available location in accelerator_event_status_array */
 static int accelerator_event_ipc_first_avail;
@@ -65,6 +75,16 @@ static int mca_btl_smcuda_accelerator_ipc_init(void)
             opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output, "Accelerator create event failed.");
             return OPAL_ERROR;
         }
+        if (mca_btl_smcuda_component.progress_timing) {
+            rc = opal_accelerator.create_event(device_id,
+                                                &accelerator_precopy_event_ipc_array[i],
+                                                opal_accelerator_use_sync_memops ? false : true);
+            if (OPAL_SUCCESS != rc) {
+                opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output,
+                                    "Accelerator create pre-copy event failed.");
+                return OPAL_ERROR;
+            }
+        }
     }
 
     return OPAL_SUCCESS;
@@ -80,12 +100,28 @@ int mca_btl_smcuda_accelerator_init(void)
     accelerator_event_ipc_num_used = 0;
     accelerator_event_ipc_first_avail = 0;
     accelerator_event_ipc_first_used = 0;
+    trace_completed = 0;
+    trace_first_query_ready = 0;
+    trace_precopy_first_query_ready = 0;
+    trace_not_ready_queries = 0;
+    trace_max_poll_gap_us = 0;
 
     accelerator_event_ipc_array = calloc(mca_btl_smcuda_component.accelerator_max_ipc_events, sizeof(opal_accelerator_event_t *));
     if (NULL == accelerator_event_ipc_array) {
         opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output, "No memory.");
         rc = OPAL_ERROR;
         goto cleanup_and_error;
+    }
+
+    if (mca_btl_smcuda_component.progress_timing) {
+        accelerator_precopy_event_ipc_array = calloc(
+            mca_btl_smcuda_component.accelerator_max_ipc_events,
+            sizeof(opal_accelerator_event_t *));
+        if (NULL == accelerator_precopy_event_ipc_array) {
+            opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output, "No memory.");
+            rc = OPAL_ERROR;
+            goto cleanup_and_error;
+        }
     }
 
     /* The first available status index is 0.  Make an empty frag
@@ -117,6 +153,15 @@ cleanup_and_error:
         if (NULL != accelerator_event_ipc_frag_array) {
             free(accelerator_event_ipc_frag_array);
         }
+        if (NULL != accelerator_precopy_event_ipc_array) {
+            for (i = 0; i < mca_btl_smcuda_component.accelerator_max_ipc_events; i++) {
+                if (NULL != accelerator_precopy_event_ipc_array[i]) {
+                    OBJ_RELEASE(accelerator_precopy_event_ipc_array[i]);
+                }
+            }
+            free(accelerator_precopy_event_ipc_array);
+            accelerator_precopy_event_ipc_array = NULL;
+        }
         if (NULL != ipc_stream) {
             OBJ_RELEASE(ipc_stream);
         }
@@ -144,6 +189,29 @@ void mca_btl_smcuda_accelerator_fini(void)
         free(accelerator_event_ipc_array);
     }
 
+    if (mca_btl_smcuda_component.progress_timing) {
+        opal_output(0,
+                    "OMPI_SMCUDA_PROGRESS_SUMMARY rank=%u sampled_completed=%llu "
+                    "first_query_ready=%llu precopy_first_query_ready=%llu "
+                    "not_ready_queries=%llu max_poll_gap_us=%llu",
+                    (unsigned) OPAL_PROC_MY_NAME.vpid,
+                    (unsigned long long) trace_completed,
+                    (unsigned long long) trace_first_query_ready,
+                    (unsigned long long) trace_precopy_first_query_ready,
+                    (unsigned long long) trace_not_ready_queries,
+                    (unsigned long long) trace_max_poll_gap_us);
+    }
+
+    if (NULL != accelerator_precopy_event_ipc_array) {
+        for (i = 0; i < mca_btl_smcuda_component.accelerator_max_ipc_events; i++) {
+            if (NULL != accelerator_precopy_event_ipc_array[i]) {
+                OBJ_RELEASE(accelerator_precopy_event_ipc_array[i]);
+            }
+        }
+        free(accelerator_precopy_event_ipc_array);
+        accelerator_precopy_event_ipc_array = NULL;
+    }
+
     if (NULL != accelerator_event_ipc_frag_array) {
         free(accelerator_event_ipc_frag_array);
     }
@@ -162,21 +230,80 @@ void mca_btl_smcuda_accelerator_fini(void)
  * back the fragment for further processing.
  */
 int mca_btl_smcuda_progress_one_ipc_event(struct mca_btl_base_descriptor_t **frag)
-{   
+{
     int result;
-    
+
     if (OPAL_LIKELY(0 == accelerator_event_ipc_num_used))
         return 0;
-    
+
     OPAL_THREAD_LOCK(&btl_smcuda_accelerator_ipc_lock);
     if (accelerator_event_ipc_num_used > 0) {
+        mca_btl_smcuda_frag_t *sm_frag = (mca_btl_smcuda_frag_t *)
+            accelerator_event_ipc_frag_array[accelerator_event_ipc_first_used];
+        mca_btl_smcuda_progress_trace_t *trace = &sm_frag->progress_trace;
+        uint64_t query_start_us = 0, query_end_us = 0, query_us = 0;
+
         opal_output_verbose(20, mca_btl_smcuda_component.cuda_ipc_output,
                             "smcuda: progress_one_accelerator_ipc_event, outstanding_events=%d",
                             accelerator_event_ipc_num_used);
+
+        if (trace->enabled) {
+            query_start_us = (uint64_t) opal_timer_base_get_usec();
+            if (0 == trace->first_query_us) {
+                trace->first_query_us = query_start_us;
+            }
+            if (0 != trace->last_query_us) {
+                uint64_t gap_us = query_start_us - trace->last_query_us;
+                if (gap_us > trace->max_poll_gap_us) {
+                    trace->max_poll_gap_us = gap_us;
+                }
+            }
+            trace->last_query_us = query_start_us;
+            trace->queries++;
+
+            if (0 == trace->precopy_ready_us) {
+                uint64_t precopy_start_us = (uint64_t) opal_timer_base_get_usec();
+                int precopy_result = opal_accelerator.query_event(
+                    MCA_ACCELERATOR_NO_DEVICE_ID,
+                    accelerator_precopy_event_ipc_array[accelerator_event_ipc_first_used]);
+                uint64_t precopy_end_us = (uint64_t) opal_timer_base_get_usec();
+
+                trace->precopy_queries++;
+                query_us = precopy_end_us - precopy_start_us;
+                trace->total_query_us += query_us;
+                if (query_us > trace->max_query_us) {
+                    trace->max_query_us = query_us;
+                }
+                if (OPAL_SUCCESS == precopy_result) {
+                    trace->precopy_ready_us = precopy_end_us;
+                } else if (OPAL_ERR_RESOURCE_BUSY == precopy_result) {
+                    trace->precopy_not_ready_queries++;
+                } else {
+                    opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output,
+                                        "smcuda: pre-copy event query failed: %d",
+                                        precopy_result);
+                }
+            }
+        }
+
+        if (trace->enabled) {
+            query_start_us = (uint64_t) opal_timer_base_get_usec();
+        }
         result = opal_accelerator.query_event(MCA_ACCELERATOR_NO_DEVICE_ID, accelerator_event_ipc_array[accelerator_event_ipc_first_used]);
-        
+        if (trace->enabled) {
+            query_end_us = (uint64_t) opal_timer_base_get_usec();
+            query_us = query_end_us - query_start_us;
+            trace->total_query_us += query_us;
+            if (query_us > trace->max_query_us) {
+                trace->max_query_us = query_us;
+            }
+        }
+
         /* We found an event that is not ready, so return. */
         if (OPAL_ERR_RESOURCE_BUSY == result) {
+            if (trace->enabled) {
+                trace->not_ready_queries++;
+            }
             opal_output_verbose(20, mca_btl_smcuda_component.cuda_ipc_output,
                                 "smcuda: event query returned not ready");
             *frag = NULL;
@@ -189,10 +316,28 @@ int mca_btl_smcuda_progress_one_ipc_event(struct mca_btl_base_descriptor_t **fra
             OPAL_THREAD_UNLOCK(&btl_smcuda_accelerator_ipc_lock);
             return OPAL_ERROR;
         }
-        
+
+        if (trace->enabled) {
+            trace->completion_ready_us = query_end_us;
+            if (0 == trace->precopy_ready_us) {
+                trace->precopy_ready_us = query_end_us;
+            }
+            trace_completed++;
+            trace_not_ready_queries += trace->not_ready_queries;
+            if (0 == trace->not_ready_queries) {
+                trace_first_query_ready++;
+            }
+            if (0 == trace->precopy_not_ready_queries) {
+                trace_precopy_first_query_ready++;
+            }
+            if (trace->max_poll_gap_us > trace_max_poll_gap_us) {
+                trace_max_poll_gap_us = trace->max_poll_gap_us;
+            }
+        }
+
         *frag = accelerator_event_ipc_frag_array[accelerator_event_ipc_first_used];
         opal_output_verbose(10, mca_btl_smcuda_component.cuda_ipc_output, "smcuda: event query returned %d", result);
-        
+
         /* Bump counters, loop around the circular buffer if necessary */
         --accelerator_event_ipc_num_used;
         ++accelerator_event_ipc_first_used;
@@ -215,13 +360,23 @@ int mca_btl_smcuda_memcpy(void *dst, void *src, size_t amount, char *msg,
                            struct mca_btl_base_descriptor_t *frag)
 {
     int result;
+    mca_btl_smcuda_frag_t *sm_frag = (mca_btl_smcuda_frag_t *) frag;
+    mca_btl_smcuda_progress_trace_t *trace = &sm_frag->progress_trace;
+
+    if (trace->enabled) {
+        trace->memcpy_enter_us = (uint64_t) opal_timer_base_get_usec();
+    }
     OPAL_THREAD_LOCK(&btl_smcuda_accelerator_ipc_lock);
 
     if (NULL == ipc_stream) {
         result = mca_btl_smcuda_accelerator_ipc_init();
         if (OPAL_SUCCESS != result) {
+            OPAL_THREAD_UNLOCK(&btl_smcuda_accelerator_ipc_lock);
             return result;
         }
+    }
+    if (trace->enabled) {
+        trace->stream_ready_us = (uint64_t) opal_timer_base_get_usec();
     }
 
     /* First make sure there is room to store the event.  If not, then
@@ -242,8 +397,27 @@ int mca_btl_smcuda_memcpy(void *dst, void *src, size_t amount, char *msg,
         }
     }
 
+    if (trace->enabled) {
+        trace->events_ahead = accelerator_event_ipc_num_used;
+        trace->precopy_record_start_us = (uint64_t) opal_timer_base_get_usec();
+        result = opal_accelerator.record_event(
+            MCA_ACCELERATOR_NO_DEVICE_ID,
+            accelerator_precopy_event_ipc_array[accelerator_event_ipc_first_avail], ipc_stream);
+        trace->precopy_record_end_us = (uint64_t) opal_timer_base_get_usec();
+        if (OPAL_UNLIKELY(OPAL_SUCCESS != result)) {
+            opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output,
+                                "Pre-copy event record failed.");
+            OPAL_THREAD_UNLOCK(&btl_smcuda_accelerator_ipc_lock);
+            return OPAL_ERROR;
+        }
+        trace->copy_enqueue_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
+
     result = opal_accelerator.mem_copy_async(MCA_ACCELERATOR_NO_DEVICE_ID, MCA_ACCELERATOR_NO_DEVICE_ID,
                                              dst, src, amount, ipc_stream, MCA_ACCELERATOR_TRANSFER_DTOD);
+    if (trace->enabled) {
+        trace->copy_enqueue_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
     if (OPAL_UNLIKELY(OPAL_SUCCESS != result)) {
         opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output, "smcuda: memcpy async failed: %d",
                             result);
@@ -255,7 +429,13 @@ int mca_btl_smcuda_memcpy(void *dst, void *src, size_t amount, char *msg,
                             (int) amount);
     }
 
+    if (trace->enabled) {
+        trace->completion_record_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
     result = opal_accelerator.record_event(MCA_ACCELERATOR_NO_DEVICE_ID, accelerator_event_ipc_array[accelerator_event_ipc_first_avail], ipc_stream);
+    if (trace->enabled) {
+        trace->completion_record_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
     if (OPAL_UNLIKELY(OPAL_SUCCESS != result)) {
         opal_output_verbose(1, mca_btl_smcuda_component.cuda_ipc_output, "Event Record failed.");
         OPAL_THREAD_UNLOCK(&btl_smcuda_accelerator_ipc_lock);

@@ -34,6 +34,14 @@
 
 BEGIN_C_DECLS
 
+/* Private trace request/result bits carried in the temporary input registration. */
+#define MCA_RCACHE_RGPUSM_TRACE_REQUEST        UINT32_C(0x80000000)
+#define MCA_RCACHE_RGPUSM_TRACE_RESULT_MASK    UINT32_C(0x70000000)
+#define MCA_RCACHE_RGPUSM_TRACE_RESULT_HIT     UINT32_C(0x10000000)
+#define MCA_RCACHE_RGPUSM_TRACE_RESULT_MISS    UINT32_C(0x20000000)
+#define MCA_RCACHE_RGPUSM_TRACE_RESULT_INVALID UINT32_C(0x30000000)
+#define MCA_RCACHE_RGPUSM_TRACE_RESULT_BYPASS  UINT32_C(0x40000000)
+
 struct mca_rcache_rgpusm_component_t {
     mca_rcache_base_component_t super;
     char *rcache_name;

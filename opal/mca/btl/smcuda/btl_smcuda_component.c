@@ -60,6 +60,7 @@
 #include "opal/mca/btl/base/btl_base_error.h"
 #include "opal/mca/common/sm/common_sm.h"
 #include "opal/mca/mpool/base/base.h"
+#include "opal/mca/timer/base/base.h"
 #include "opal/runtime/opal_params.h"
 
 #include "btl_smcuda.h"
@@ -188,6 +189,11 @@ static int smcuda_register(void)
                                            MCA_BASE_VAR_TYPE_INT, NULL, 0, 0, OPAL_INFO_LVL_5,
                                            MCA_BASE_VAR_SCOPE_READONLY, &mca_btl_smcuda_component.accelerator_max_ipc_events);
 
+    mca_btl_smcuda_param_register_int("progress_timing", 0, OPAL_INFO_LVL_9,
+                                      &mca_btl_smcuda_component.progress_timing);
+    mca_btl_smcuda_param_register_uint("progress_timing_stride", 20, OPAL_INFO_LVL_9,
+                                       &mca_btl_smcuda_component.progress_timing_stride);
+
     /* default number of extra procs to allow for future growth */
     mca_btl_smcuda_param_register_int("sm_extra_procs", 0, OPAL_INFO_LVL_9,
                                       &mca_btl_smcuda_component.sm_extra_procs);
@@ -256,6 +262,10 @@ static int mca_btl_smcuda_component_open(void)
     }
 
     mca_btl_smcuda_component.sm_max_btls = 1;
+    mca_btl_smcuda_component.progress_timing_sequence = 0;
+    if (0 == mca_btl_smcuda_component.progress_timing_stride) {
+        mca_btl_smcuda_component.progress_timing_stride = 1;
+    }
 
     /* make sure the number of fifos is a power of 2 */
     mca_btl_smcuda_component.nfifos = opal_next_poweroftwo_inclusive(
@@ -1129,8 +1139,58 @@ int mca_btl_smcuda_component_progress(void)
         mca_btl_base_rdma_completion_fn_t cbfunc = (mca_btl_base_rdma_completion_fn_t)
                                                        frag->base.des_cbfunc;
 
+        if (frag->progress_trace.enabled) {
+            frag->progress_trace.callback_start_us = (uint64_t) opal_timer_base_get_usec();
+        }
+
         cbfunc(&mca_btl_smcuda.super, frag->endpoint, frag->segment.seg_addr.pval,
                frag->local_handle, frag->base.des_context, frag->base.des_cbdata, OPAL_SUCCESS);
+
+        if (frag->progress_trace.enabled) {
+            mca_btl_smcuda_progress_trace_t *trace = &frag->progress_trace;
+            trace->callback_end_us = (uint64_t) opal_timer_base_get_usec();
+            opal_output(
+                0,
+                "OMPI_SMCUDA_CAUSAL rank=%u peer=%u seq=%llu bytes=%llu cbdata=%p "
+                "cache_result=0x%x events_ahead=%d get_enter_us=%llu "
+                "cache_start_us=%llu cache_end_us=%llu remote_wait_start_us=%llu "
+                "remote_wait_end_us=%llu memcpy_enter_us=%llu stream_ready_us=%llu "
+                "precopy_record_start_us=%llu precopy_record_end_us=%llu "
+                "copy_enqueue_start_us=%llu copy_enqueue_end_us=%llu "
+                "completion_record_start_us=%llu completion_record_end_us=%llu "
+                "first_query_us=%llu precopy_ready_us=%llu completion_ready_us=%llu "
+                "callback_start_us=%llu callback_end_us=%llu queries=%u not_ready=%u "
+                "precopy_queries=%u precopy_not_ready=%u max_poll_gap_us=%llu "
+                "total_query_us=%llu max_query_us=%llu",
+                (unsigned) OPAL_PROC_MY_NAME.vpid,
+                (unsigned) frag->endpoint->proc_opal->proc_name.vpid,
+                (unsigned long long) trace->seq,
+                (unsigned long long) frag->segment.seg_len, frag->base.des_cbdata,
+                trace->cache_result, trace->events_ahead,
+                (unsigned long long) trace->get_enter_us,
+                (unsigned long long) trace->cache_start_us,
+                (unsigned long long) trace->cache_end_us,
+                (unsigned long long) trace->remote_wait_start_us,
+                (unsigned long long) trace->remote_wait_end_us,
+                (unsigned long long) trace->memcpy_enter_us,
+                (unsigned long long) trace->stream_ready_us,
+                (unsigned long long) trace->precopy_record_start_us,
+                (unsigned long long) trace->precopy_record_end_us,
+                (unsigned long long) trace->copy_enqueue_start_us,
+                (unsigned long long) trace->copy_enqueue_end_us,
+                (unsigned long long) trace->completion_record_start_us,
+                (unsigned long long) trace->completion_record_end_us,
+                (unsigned long long) trace->first_query_us,
+                (unsigned long long) trace->precopy_ready_us,
+                (unsigned long long) trace->completion_ready_us,
+                (unsigned long long) trace->callback_start_us,
+                (unsigned long long) trace->callback_end_us, trace->queries,
+                trace->not_ready_queries, trace->precopy_queries,
+                trace->precopy_not_ready_queries,
+                (unsigned long long) trace->max_poll_gap_us,
+                (unsigned long long) trace->total_query_us,
+                (unsigned long long) trace->max_query_us);
+        }
 
         if (frag->registration != NULL) {
             frag->endpoint->rcache->rcache_deregister(frag->endpoint->rcache,

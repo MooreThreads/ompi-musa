@@ -40,6 +40,7 @@
 
 #include "opal/class/opal_list.h"
 #include "opal/mca/threads/mutex.h"
+#include "opal/mca/timer/base/base.h"
 #include "opal/prefetch.h"
 
 #include "ompi/constants.h"
@@ -826,14 +827,39 @@ void mca_pml_ob1_recv_frag_callback_fin(mca_btl_base_module_t *btl,
     const mca_btl_base_segment_t *segments = descriptor->des_segments;
     const mca_pml_ob1_fin_hdr_t *hdr = (mca_pml_ob1_fin_hdr_t *) segments->seg_addr.pval;
     mca_pml_ob1_rdma_frag_t *frag;
+    mca_pml_ob1_send_request_t *sendreq;
+    uint64_t fin_recv_us = 0, callback_end_us = 0, source_frag = 0;
+    int64_t trace_size = 0;
+    unsigned int trace_peer = 0;
+    bool trace_enabled;
 
     if (OPAL_UNLIKELY(segments->seg_len < sizeof(mca_pml_ob1_fin_hdr_t))) {
         return;
     }
 
     ob1_hdr_ntoh ((union mca_pml_ob1_hdr_t *) hdr, MCA_PML_OB1_HDR_TYPE_FIN);
+    trace_enabled = mca_pml_ob1_rget_fin_timing
+                    && (hdr->hdr_common.hdr_flags & MCA_PML_OB1_HDR_FLAGS_TIMING);
     frag = (mca_pml_ob1_rdma_frag_t *) hdr->hdr_frag.pval;
+    if (trace_enabled) {
+        sendreq = (mca_pml_ob1_send_request_t *) frag->rdma_req;
+        fin_recv_us = (uint64_t) opal_timer_base_get_usec();
+        source_frag = hdr->hdr_frag.lval;
+        trace_size = hdr->hdr_size;
+        trace_peer = (unsigned) sendreq->req_send.req_base.req_proc->super.proc_name.vpid;
+    }
     frag->cbfunc (frag, hdr->hdr_size);
+    if (trace_enabled) {
+        callback_end_us = (uint64_t) opal_timer_base_get_usec();
+        opal_output(0,
+                    "OMPI_OB1_RGET_FIN_SOURCE_CAUSAL rank=%u peer=%u "
+                    "source_frag=0x%llx bytes=%lld fin_recv_us=%llu "
+                    "send_completion_end_us=%llu",
+                    (unsigned) OMPI_PROC_MY_NAME->vpid, trace_peer,
+                    (unsigned long long) source_frag, (long long) trace_size,
+                    (unsigned long long) fin_recv_us,
+                    (unsigned long long) callback_end_us);
+    }
 }
 
 

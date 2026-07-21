@@ -208,6 +208,11 @@ struct mca_btl_smcuda_component_t {
     int accelerator_delayed_ipc_init;
     int accelerator_max_ipc_events;
 
+    /* Optional causal timing for accelerator RGET progress. Disabled by default. */
+    int progress_timing;
+    unsigned int progress_timing_stride;
+    opal_atomic_int64_t progress_timing_sequence;
+
     unsigned long mpool_min_size;
     char *allocator;
 };

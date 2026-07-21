@@ -65,6 +65,8 @@
 #include "opal/mca/accelerator/base/base.h"
 #include "opal/mca/mpool/base/base.h"
 #include "opal/mca/rcache/base/base.h"
+#include "opal/mca/rcache/rgpusm/rcache_rgpusm.h"
+#include "opal/mca/timer/base/base.h"
 
 #include "btl_smcuda.h"
 #include "btl_smcuda_endpoint.h"
@@ -1113,11 +1115,24 @@ int mca_btl_smcuda_get_cuda(struct mca_btl_base_module_t *btl, struct mca_btl_ba
     void *remote_memory_address;
     size_t offset;
     mca_btl_smcuda_frag_t *frag;
+    uint64_t trace_seq = 0;
 
     /* NTH: copied from old prepare_dst function */
     MCA_BTL_SMCUDA_FRAG_ALLOC_USER(frag);
     if (OPAL_UNLIKELY(NULL == frag)) {
         return OPAL_ERR_OUT_OF_RESOURCE;
+    }
+
+    memset(&frag->progress_trace, 0, sizeof(frag->progress_trace));
+    if (mca_btl_smcuda_component.progress_timing) {
+        trace_seq = (uint64_t) OPAL_THREAD_ADD_FETCH64(
+            &mca_btl_smcuda_component.progress_timing_sequence, 1);
+        frag->progress_trace.seq = trace_seq;
+        frag->progress_trace.enabled =
+            (0 == ((trace_seq - 1) % mca_btl_smcuda_component.progress_timing_stride));
+        if (frag->progress_trace.enabled) {
+            frag->progress_trace.get_enter_us = (uint64_t) opal_timer_base_get_usec();
+        }
     }
 
     /* shove all the info needed for completion callbacks into the fragment */
@@ -1136,6 +1151,10 @@ int mca_btl_smcuda_get_cuda(struct mca_btl_base_module_t *btl, struct mca_btl_ba
      * garbage in the debugger.  */
 
     memset(&rget_reg, 0, sizeof(rget_reg));
+    if (frag->progress_trace.enabled) {
+        rget_reg.base.flags = MCA_RCACHE_RGPUSM_TRACE_REQUEST;
+        rget_reg.base.base = (unsigned char *) (uintptr_t) trace_seq;
+    }
     memcpy(&rget_reg.data.ipcHandle.handle, remote_handle->reg_data.ipcHandle.handle,
            sizeof(remote_handle->reg_data.ipcHandle.handle));
 
@@ -1152,10 +1171,18 @@ int mca_btl_smcuda_get_cuda(struct mca_btl_base_module_t *btl, struct mca_btl_ba
      * remote memory which may lie somewhere in the middle. This is taken care of
      * a few lines down. Note that we hand in the peer rank just for debugging
      * support. */
+    if (frag->progress_trace.enabled) {
+        frag->progress_trace.cache_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
     rc = ep->rcache->rcache_register(ep->rcache, remote_handle->reg_data.memh_seg_addr.pval,
                                      remote_handle->reg_data.memh_seg_len, ep->peer_smp_rank,
                                      MCA_RCACHE_ACCESS_LOCAL_WRITE,
                                      (mca_rcache_base_registration_t **) &reg_ptr);
+    if (frag->progress_trace.enabled) {
+        frag->progress_trace.cache_end_us = (uint64_t) opal_timer_base_get_usec();
+        frag->progress_trace.cache_result =
+            rget_reg.base.flags & MCA_RCACHE_RGPUSM_TRACE_RESULT_MASK;
+    }
 
     if (OPAL_SUCCESS != rc) {
         opal_output(0, "Failed to register remote memory, rc=%d", rc);
@@ -1180,7 +1207,13 @@ int mca_btl_smcuda_get_cuda(struct mca_btl_base_module_t *btl, struct mca_btl_ba
      * is available in the sender's GPU buffer.  Therefore, do a stream synchronize
      * on the IPC event that we received.  Note that we pull it from
      * rget_reg, not reg_ptr, as we do not cache the event. */
+    if (frag->progress_trace.enabled) {
+        frag->progress_trace.remote_wait_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
     mca_btl_smcuda_wait_stream_synchronize(&rget_reg);
+    if (frag->progress_trace.enabled) {
+        frag->progress_trace.remote_wait_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
 
     rc = mca_btl_smcuda_memcpy(local_address, remote_memory_address, size, "mca_btl_smcuda_get",
                                 (mca_btl_base_descriptor_t *) frag);

@@ -65,6 +65,39 @@ struct mca_btl_smcuda_segment_t {
 };
 typedef struct mca_btl_smcuda_segment_t mca_btl_smcuda_segment_t;
 
+typedef struct mca_btl_smcuda_progress_trace_t {
+    bool enabled;
+    uint64_t seq;
+    uint32_t cache_result;
+    uint32_t queries;
+    uint32_t not_ready_queries;
+    uint32_t precopy_queries;
+    uint32_t precopy_not_ready_queries;
+    int events_ahead;
+    uint64_t get_enter_us;
+    uint64_t cache_start_us;
+    uint64_t cache_end_us;
+    uint64_t remote_wait_start_us;
+    uint64_t remote_wait_end_us;
+    uint64_t memcpy_enter_us;
+    uint64_t stream_ready_us;
+    uint64_t precopy_record_start_us;
+    uint64_t precopy_record_end_us;
+    uint64_t copy_enqueue_start_us;
+    uint64_t copy_enqueue_end_us;
+    uint64_t completion_record_start_us;
+    uint64_t completion_record_end_us;
+    uint64_t first_query_us;
+    uint64_t last_query_us;
+    uint64_t precopy_ready_us;
+    uint64_t completion_ready_us;
+    uint64_t callback_start_us;
+    uint64_t callback_end_us;
+    uint64_t max_poll_gap_us;
+    uint64_t total_query_us;
+    uint64_t max_query_us;
+} mca_btl_smcuda_progress_trace_t;
+
 /**
  * shared memory send fragment derived type.
  */
@@ -79,6 +112,7 @@ struct mca_btl_smcuda_frag_t {
     mca_btl_smcuda_hdr_t *hdr;
     bool accelerator;
     opal_free_list_t *my_list;
+    mca_btl_smcuda_progress_trace_t progress_trace;
 };
 typedef struct mca_btl_smcuda_frag_t mca_btl_smcuda_frag_t;
 typedef struct mca_btl_smcuda_frag_t mca_btl_smcuda_frag1_t;

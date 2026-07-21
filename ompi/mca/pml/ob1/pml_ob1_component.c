@@ -63,6 +63,8 @@ int mca_pml_ob1_output = 0;
 static int mca_pml_ob1_verbose = 0;
 bool mca_pml_ob1_matching_protection = false;
 int mca_pml_ob1_accelerator_events_max = 400;
+int mca_pml_ob1_rget_fin_timing = 0;
+unsigned int mca_pml_ob1_rget_fin_timing_stride = 20;
 
 mca_pml_base_component_2_1_0_t mca_pml_ob1_component = {
     /* First, the mca_base_component_t struct containing meta
@@ -218,6 +220,12 @@ static int mca_pml_ob1_component_register(void)
     mca_pml_ob1_param_register_int("max_send_per_range", 4, &mca_pml_ob1.max_send_per_range);
 
     mca_pml_ob1_param_register_uint("unexpected_limit", 128, &mca_pml_ob1.unexpected_limit);
+    mca_pml_ob1_param_register_int("rget_fin_timing", 0, &mca_pml_ob1_rget_fin_timing);
+    mca_pml_ob1_param_register_uint("rget_fin_timing_stride", 20,
+                                    &mca_pml_ob1_rget_fin_timing_stride);
+    if (0 == mca_pml_ob1_rget_fin_timing_stride) {
+        mca_pml_ob1_rget_fin_timing_stride = 1;
+    }
 
     mca_pml_ob1.use_all_rdma = false;
     (void) mca_base_component_var_register(&mca_pml_ob1_component.pmlm_version, "use_all_rdma",

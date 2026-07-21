@@ -90,7 +90,55 @@
 #include "opal/include/opal/opal_gpu.h"
 #include "opal/mca/rcache/base/base.h"
 #include "opal/mca/rcache/rcache.h"
+#include "opal/mca/timer/base/base.h"
 #include "opal/util/proc.h"
+
+typedef struct mca_rcache_rgpusm_trace_t {
+    bool enabled;
+    uint64_t seq;
+    uint32_t result;
+    int peer;
+    void *addr;
+    size_t size;
+    uint64_t enter_us;
+    uint64_t lock_start_us;
+    uint64_t lock_acquired_us;
+    uint64_t lookup_end_us;
+    uint64_t import_start_us;
+    uint64_t import_end_us;
+    uint64_t open_start_us;
+    uint64_t open_end_us;
+} mca_rcache_rgpusm_trace_t;
+
+static void mca_rcache_rgpusm_trace_emit(mca_rcache_rgpusm_trace_t *trace,
+                                         mca_opal_gpu_reg_t *rget_reg, int rc)
+{
+    uint64_t end_us;
+
+    if (!trace->enabled) {
+        return;
+    }
+
+    end_us = (uint64_t) opal_timer_base_get_usec();
+    rget_reg->base.flags = MCA_RCACHE_RGPUSM_TRACE_REQUEST | trace->result;
+    opal_output(0,
+                "OMPI_RGPUSM_IPC_CAUSAL rank=%u peer_smp=%d seq=%llu addr=%p bytes=%llu "
+                "result=0x%x rc=%d enter_us=%llu lock_start_us=%llu lock_acquired_us=%llu "
+                "lookup_end_us=%llu import_start_us=%llu import_end_us=%llu "
+                "open_start_us=%llu open_end_us=%llu end_us=%llu",
+                (unsigned) OPAL_PROC_MY_NAME.vpid, trace->peer,
+                (unsigned long long) trace->seq, trace->addr,
+                (unsigned long long) trace->size, trace->result, rc,
+                (unsigned long long) trace->enter_us,
+                (unsigned long long) trace->lock_start_us,
+                (unsigned long long) trace->lock_acquired_us,
+                (unsigned long long) trace->lookup_end_us,
+                (unsigned long long) trace->import_start_us,
+                (unsigned long long) trace->import_end_us,
+                (unsigned long long) trace->open_start_us,
+                (unsigned long long) trace->open_end_us,
+                (unsigned long long) end_us);
+}
 
 /*
  * Open a memory handle that refers to remote memory so we can get an address
@@ -220,6 +268,7 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
     opal_free_list_item_t *item;
     int rc;
     int mypeer; /* just for debugging */
+    mca_rcache_rgpusm_trace_t trace;
 
     /* In order to preserve the signature of the mca_rcache_rgpusm_register
      * function, we are using the **reg variable to not only get back the
@@ -228,6 +277,15 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
     rget_reg = (mca_opal_gpu_reg_t *) *reg;
 
     mypeer = flags;
+    memset(&trace, 0, sizeof(trace));
+    trace.enabled = 0 != (rget_reg->base.flags & MCA_RCACHE_RGPUSM_TRACE_REQUEST);
+    trace.seq = (uint64_t) (uintptr_t) rget_reg->base.base;
+    trace.peer = mypeer;
+    trace.addr = addr;
+    trace.size = size;
+    if (trace.enabled) {
+        trace.enter_us = (uint64_t) opal_timer_base_get_usec();
+    }
     flags = 0;
     /* No need to support MCA_RCACHE_FLAGS_CACHE_BYPASS in here. It is not used. */
     assert(0 == (flags & MCA_RCACHE_FLAGS_CACHE_BYPASS));
@@ -240,8 +298,10 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
      * registrations is unlimited and there is no need for a cache. */
     if (!mca_rcache_rgpusm_component.leave_pinned
         && 0 == mca_rcache_rgpusm_component.rcache_size_limit) {
+        trace.result = MCA_RCACHE_RGPUSM_TRACE_RESULT_BYPASS;
         item = opal_free_list_get(&rcache_rgpusm->reg_list);
         if (NULL == item) {
+            mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_ERR_OUT_OF_RESOURCE);
             return OPAL_ERR_OUT_OF_RESOURCE;
         }
         rgpusm_reg = (mca_opal_gpu_reg_t *) item;
@@ -255,32 +315,56 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
         /* The rget_reg registration is holding the memory handle needed
          * to register the remote memory.  This was received from the remote
          * process.  A pointer to the memory is returned in the alloc_base field. */
+        if (trace.enabled) {
+            trace.import_start_us = (uint64_t) opal_timer_base_get_usec();
+        }
         rc = opal_accelerator.import_ipc_handle(MCA_ACCELERATOR_NO_DEVICE_ID, rget_reg->data.ipcHandle.handle,
                                                 &rgpusm_reg->data.ipcHandle);
+        if (trace.enabled) {
+            trace.import_end_us = (uint64_t) opal_timer_base_get_usec();
+        }
         if (OPAL_UNLIKELY(OPAL_SUCCESS != rc)) {
             opal_output_verbose(10, mca_rcache_rgpusm_component.output,
                                 "import_ipc_handle failed: addr=%p size=%lu",
                                 addr, size);
             /* Currently, this is a non-recoverable error */
+            mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_ERROR);
             return OPAL_ERROR;
         }
+        if (trace.enabled) {
+            trace.open_start_us = (uint64_t) opal_timer_base_get_usec();
+        }
         rc = mca_rcache_rgpusm_open_mem_handle(addr, size, (mca_rcache_base_registration_t *) rgpusm_reg);
+        if (trace.enabled) {
+            trace.open_end_us = (uint64_t) opal_timer_base_get_usec();
+        }
 
         /* This error should not happen with no cache in use. */
         assert(OPAL_ERR_WOULD_BLOCK != rc);
 
         if (rc != OPAL_SUCCESS) {
             opal_free_list_return(&rcache_rgpusm->reg_list, item);
+            mca_rcache_rgpusm_trace_emit(&trace, rget_reg, rc);
             return rc;
         }
         rgpusm_reg->base.ref_count++;
         *reg = (mca_rcache_base_registration_t *) rgpusm_reg;
+        mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_SUCCESS);
         return OPAL_SUCCESS;
     }
 
     /* Check to see if memory is registered and stored in the cache. */
+    if (trace.enabled) {
+        trace.lock_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
     OPAL_THREAD_LOCK(&rcache->lock);
+    if (trace.enabled) {
+        trace.lock_acquired_us = (uint64_t) opal_timer_base_get_usec();
+    }
     mca_rcache_base_vma_find(rcache_rgpusm->vma_module, addr, size, reg);
+    if (trace.enabled) {
+        trace.lookup_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
 
     /* If *reg is not NULL, we have a registration.  Let us see if the
      * memory handle matches the one we were looking for.  If not, the
@@ -290,6 +374,7 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
      * previous registration.  The memory handle check will catch that
      * scenario as the handles have unique serial numbers.  */
     if (*reg != NULL) {
+        trace.result = MCA_RCACHE_RGPUSM_TRACE_RESULT_HIT;
         rcache_rgpusm->stat_cache_hit++;
         opal_output_verbose(10, mca_rcache_rgpusm_component.output,
                             "RGPUSM: Found addr=%p,size=%d (base=%p,size=%d) in cache", addr,
@@ -327,11 +412,13 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
                 mca_rcache_rgpusm_deregister_no_lock(rcache, *reg);
                 *reg = NULL;
                 rcache_rgpusm->stat_cache_invalid++;
+                trace.result = MCA_RCACHE_RGPUSM_TRACE_RESULT_INVALID;
             }
         }
     } else {
         /* Nothing was found in the cache. */
         rcache_rgpusm->stat_cache_miss++;
+        trace.result = MCA_RCACHE_RGPUSM_TRACE_RESULT_MISS;
     }
 
     /* If we have a registration here, then we know it is valid. */
@@ -352,6 +439,7 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
         opal_output(-1, "reg->ref_count=%d", (int) (*reg)->ref_count);
         opal_output_verbose(80, mca_rcache_rgpusm_component.output,
                             "RGPUSM: Found entry in cache addr=%p, size=%d", addr, (int) size);
+        mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_SUCCESS);
         return OPAL_SUCCESS;
     }
 
@@ -366,6 +454,7 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
     item = opal_free_list_get(&rcache_rgpusm->reg_list);
     if (NULL == item) {
         OPAL_THREAD_UNLOCK(&rcache->lock);
+        mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_ERR_OUT_OF_RESOURCE);
         return OPAL_ERR_OUT_OF_RESOURCE;
     }
     rgpusm_reg = (mca_opal_gpu_reg_t *) item;
@@ -378,13 +467,20 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
     rgpusm_reg->base.flags = flags;
 
     /* Need the memory handle saved in the registration */
+    if (trace.enabled) {
+        trace.import_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
     rc = opal_accelerator.import_ipc_handle(MCA_ACCELERATOR_NO_DEVICE_ID, rget_reg->data.ipcHandle.handle,
                                             &rgpusm_reg->data.ipcHandle);
+    if (trace.enabled) {
+        trace.import_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
     if (OPAL_UNLIKELY(OPAL_SUCCESS != rc)) {
         opal_output_verbose(10, mca_rcache_rgpusm_component.output,
                             "import_ipc_handle failed: addr=%p size=%lu",
                             addr, size);
         /* Currently, this is a non-recoverable error */
+        mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_ERROR);
         return OPAL_ERROR;
     }
 
@@ -393,6 +489,9 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
      * bound values may be changed by the registration.  The memory
      * associated with the handle comes back in the alloc_base
      * value. */
+    if (trace.enabled) {
+        trace.open_start_us = (uint64_t) opal_timer_base_get_usec();
+    }
     rc = mca_rcache_rgpusm_open_mem_handle(addr, size, (mca_rcache_base_registration_t *) rgpusm_reg);
     /* There is a chance we can get the OPAL_ERR_WOULD_BLOCK from the
      * CUDA codes attempt to register the memory.  The case that this
@@ -446,10 +545,14 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
             rc = mca_rcache_rgpusm_open_mem_handle(addr, size, (mca_rcache_base_registration_t *) rgpusm_reg);
         }
     }
+    if (trace.enabled) {
+        trace.open_end_us = (uint64_t) opal_timer_base_get_usec();
+    }
 
     if (rc != OPAL_SUCCESS) {
         OPAL_THREAD_UNLOCK(&rcache->lock);
         opal_free_list_return(&rcache_rgpusm->reg_list, item);
+        mca_rcache_rgpusm_trace_emit(&trace, rget_reg, rc);
         return rc;
     }
 
@@ -502,6 +605,7 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
          */
         opal_output_verbose(10, mca_rcache_rgpusm_component.output,
                             "RGPUSM: Failed to register addr=%p, size=%d", addr, (int) size);
+        mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_ERROR);
         return OPAL_ERROR;
     }
 
@@ -509,6 +613,7 @@ int mca_rcache_rgpusm_register(mca_rcache_base_module_t *rcache, void *addr, siz
     *reg = (mca_rcache_base_registration_t *) rgpusm_reg;
     OPAL_THREAD_UNLOCK(&rcache->lock);
 
+    mca_rcache_rgpusm_trace_emit(&trace, rget_reg, OPAL_SUCCESS);
     return OPAL_SUCCESS;
 }
 

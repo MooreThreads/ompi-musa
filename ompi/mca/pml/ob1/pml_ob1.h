@@ -95,6 +95,8 @@ extern mca_pml_ob1_t mca_pml_ob1;
 extern int mca_pml_ob1_output;
 extern bool mca_pml_ob1_matching_protection;
 extern int mca_pml_ob1_accelerator_events_max;
+extern int mca_pml_ob1_rget_fin_timing;
+extern unsigned int mca_pml_ob1_rget_fin_timing_stride;
 
 /*
  * PML interface functions.
@@ -293,6 +295,9 @@ static inline void mca_pml_ob1_add_to_pending (ompi_proc_t *proc, mca_bml_base_b
 
 int mca_pml_ob1_send_fin(ompi_proc_t* proc, mca_bml_base_btl_t* bml_btl,
         opal_ptr_t hdr_frag, uint64_t size, uint8_t order, int status);
+int mca_pml_ob1_send_fin_flags(ompi_proc_t* proc, mca_bml_base_btl_t* bml_btl,
+        opal_ptr_t hdr_frag, uint64_t size, uint8_t order, int status,
+        uint8_t hdr_flags);
 
 int mca_pml_ob1_send_cid (ompi_proc_t *proc, ompi_communicator_t *comm);
 

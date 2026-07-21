@@ -57,6 +57,7 @@
 #define MCA_PML_OB1_HDR_FLAGS_CONTIG  0x08  /* is user buffer contiguous */
 #define MCA_PML_OB1_HDR_FLAGS_NORDMA  0x10  /* rest will be send by copy-in-out */
 #define MCA_PML_OB1_HDR_FLAGS_SIGNAL  0x20  /* message can be optionally signalling */
+#define MCA_PML_OB1_HDR_FLAGS_TIMING  0x40  /* sampled FIN causal timing marker */
 
 /**
  * Common hdr attributes - must be first element in each hdr type
@@ -649,4 +650,3 @@ ob1_hdr_copy(mca_pml_ob1_hdr_t *src, mca_pml_ob1_hdr_t *dst)
 }
 
 #endif  /* MCA_PML_OB1_HEADER_H */
-

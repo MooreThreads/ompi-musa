@@ -46,6 +46,7 @@
 #include "opal_stdint.h"
 #include "opal/mca/btl/btl.h"
 #include "opal/mca/btl/base/base.h"
+#include "opal/mca/timer/base/base.h"
 
 #include "ompi/mca/pml/pml.h"
 #include "ompi/mca/pml/base/base.h"
@@ -819,17 +820,27 @@ int mca_pml_ob1_send_control_any (ompi_proc_t *proc, int order, mca_pml_ob1_hdr_
  * to the list of pending FIN, Which guarantee that the FIN will be sent
  * later.
  */
-int mca_pml_ob1_send_fin (ompi_proc_t* proc, mca_bml_base_btl_t* bml_btl, opal_ptr_t hdr_frag, uint64_t rdma_size,
-                          uint8_t order, int status)
+int mca_pml_ob1_send_fin_flags (ompi_proc_t* proc, mca_bml_base_btl_t* bml_btl,
+                                opal_ptr_t hdr_frag, uint64_t rdma_size,
+                                uint8_t order, int status, uint8_t hdr_flags)
 {
     mca_pml_ob1_fin_hdr_t fin;
 
     /* fill in header */
-    mca_pml_ob1_fin_hdr_prepare (&fin, 0, hdr_frag.lval, status ? status : (int64_t) rdma_size);
+    mca_pml_ob1_fin_hdr_prepare (&fin, hdr_flags, hdr_frag.lval,
+                                 status ? status : (int64_t) rdma_size);
 
     ob1_hdr_hton((mca_pml_ob1_hdr_t *) &fin, MCA_PML_OB1_HDR_TYPE_FIN, proc);
 
     return mca_pml_ob1_send_control_btl (bml_btl, order, (mca_pml_ob1_hdr_t *) &fin, sizeof (fin), true);
+}
+
+int mca_pml_ob1_send_fin (ompi_proc_t* proc, mca_bml_base_btl_t* bml_btl,
+                          opal_ptr_t hdr_frag, uint64_t rdma_size,
+                          uint8_t order, int status)
+{
+    return mca_pml_ob1_send_fin_flags(proc, bml_btl, hdr_frag, rdma_size,
+                                      order, status, 0);
 }
 
 int mca_pml_ob1_send_cid (ompi_proc_t *proc, ompi_communicator_t *comm)
@@ -869,6 +880,16 @@ void mca_pml_ob1_process_pending_packets(mca_bml_base_btl_t* bml_btl)
                                      (opal_list_item_t*)pckt);
                 });
         } else {
+            if (mca_pml_ob1_rget_fin_timing
+                && MCA_PML_OB1_HDR_TYPE_FIN == pckt->hdr.hdr_common.hdr_type
+                && (pckt->hdr.hdr_common.hdr_flags & MCA_PML_OB1_HDR_FLAGS_TIMING)) {
+                opal_output(0,
+                            "OMPI_OB1_RGET_FIN_PENDING_CAUSAL rank=%u source_frag=0x%llx "
+                            "pending_send_us=%llu",
+                            (unsigned) OMPI_PROC_MY_NAME->vpid,
+                            (unsigned long long) pckt->hdr.hdr_fin.hdr_frag.lval,
+                            (unsigned long long) opal_timer_base_get_usec());
+            }
             /* We're done with this packet, return it back to the free list */
             MCA_PML_OB1_PCKT_PENDING_RETURN(pckt);
         }
