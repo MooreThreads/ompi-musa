@@ -1,9 +1,6 @@
 ompi-musa Copyright and License Statement
 
-The MUSA adaptations and other modifications made by Moore Threads
-Technology Co., Ltd ("Moore Threads") in ompi-musa are licensed under the
-BSD 3-Clause License listed below.  Copyright (c) 2026 Moore Threads
-Technology Co., Ltd ("Moore Threads").  All rights reserved.
+The ompi-musa from Moore Threads is licensed under the BSD 3-Clause License listed below. Copyright (c) 2026 Moore Threads Technology Co., Ltd ("Moore Threads"). All rights reserved.
 
 Terms of the BSD 3-Clause License
 
@@ -43,11 +40,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------
 
-Original Open MPI and third-party license notices
+The following copyright statements and licenses apply to various open source software packages (or portions thereof) that are distributed with this ompi-musa. ompi-musa that includes this file does not necessarily use all the open source software packages referred to below and may also only use portions of a given package. Some open source software packages referred to below may have been modified by Moore Threads Technology Co., Ltd
 
-The original Open MPI code and other included third-party components
-remain under their respective licenses.  The Open MPI license and the
-additional notices are reproduced below.
+-------------------------------------------------------------------------
+
+Open MPI
+
+Copyright: Copyright (c) Open MPI contributors and copyright holders.
+
+Licensed under the BSD 3-Clause-Open-MPI License
 
 Most files in this release are marked with the copyrights of the
 organizations who have edited them.  The copyrights below are in no
